@@ -1,0 +1,4859 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { 
+  X, Plus, Trash2, Edit2, Package, ShoppingCart, Star, 
+  FileText, MessageSquare, Tag, Image, Check, AlertCircle, 
+  Search, SlidersHorizontal, DollarSign, Calendar, Lock, Instagram, Mail,
+  LayoutDashboard, Percent, Settings, Activity, ShieldAlert, Bell,
+  Warehouse, Copy, Download, Upload, Shield, Heart, Layers, Globe, Languages
+} from 'lucide-react';
+import { 
+  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, 
+  ResponsiveContainer, BarChart, Bar, Cell, PieChart, Pie, Legend, LineChart, Line 
+} from 'recharts';
+import { Product, Review, BlogPost, HeroSlide, Category, InstagramPost } from '../types';
+import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { db, auth } from '../firebaseConfig';
+import { UserProfile } from '../authService';
+import { getCloudinaryConfig, saveCloudinaryConfig, uploadImageToCloudinary } from '../cloudinaryService';
+
+interface ClientOrder {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  address: string;
+  city: string;
+  paymentMethod: string;
+  totalAmount: number;
+  items: Array<{ name: string; price: number; quantity: number }>;
+  date: string;
+  status: string;
+  receiptImage?: string;
+}
+
+interface InquiryMessage {
+  id: string;
+  name: string;
+  email: string;
+  message: string;
+  date: string;
+}
+
+interface AdminPanelModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  // Dynamic State Synchronizers passed down from App
+  products: Product[];
+  onUpdateProducts: (prods: Product[]) => void;
+  reviews: Review[];
+  onUpdateReviews: (revs: Review[]) => void;
+  posts: BlogPost[];
+  onUpdatePosts: (blogs: BlogPost[]) => void;
+  orders: ClientOrder[];
+  onUpdateOrders: (ords: ClientOrder[]) => void;
+  inquiries: InquiryMessage[];
+  onUpdateInquiries: (inqs: InquiryMessage[]) => void;
+  socialLinks: { instagram: string; facebook: string; tiktok: string; imo?: string };
+  onUpdateSocialLinks: (socials: { instagram: string; facebook: string; tiktok: string; imo?: string }) => void;
+  telegramRecipient: string;
+  onUpdateTelegramRecipient: (val: string) => void;
+  cbeAccount: string;
+  onUpdateCbeAccount: (val: string) => void;
+  telebirrNumber: string;
+  onUpdateTelebirrNumber: (val: string) => void;
+  slides: HeroSlide[];
+  onUpdateSlides: (slides: HeroSlide[]) => void;
+  categories: Category[];
+  onUpdateCategories: (categories: Category[]) => void;
+  instagramPosts: InstagramPost[];
+  onUpdateInstagramPosts: (posts: InstagramPost[]) => void;
+  instagramAccessToken: string;
+  onUpdateInstagramAccessToken: (token: string) => void;
+  instagramHandle: string;
+  onUpdateInstagramHandle: (handle: string) => void;
+  logoUrl: string;
+  onUpdateLogoUrl: (logo: string) => void;
+}
+
+type AdminTab = 'dashboard' | 'products' | 'categories' | 'orders' | 'coupons' | 'inventory' | 'reviews' | 'blogs' | 'inquiries' | 'socials' | 'slides' | 'instagram' | 'subscribers' | 'settings' | 'users';
+
+export default function AdminPanelModal({
+  isOpen,
+  onClose,
+  products,
+  onUpdateProducts,
+  reviews,
+  onUpdateReviews,
+  posts,
+  onUpdatePosts,
+  orders,
+  onUpdateOrders,
+  inquiries,
+  onUpdateInquiries,
+  socialLinks,
+  onUpdateSocialLinks,
+  telegramRecipient,
+  onUpdateTelegramRecipient,
+  cbeAccount,
+  onUpdateCbeAccount,
+  telebirrNumber,
+  onUpdateTelebirrNumber,
+  slides,
+  onUpdateSlides,
+  categories,
+  onUpdateCategories,
+  instagramPosts,
+  onUpdateInstagramPosts,
+  instagramAccessToken,
+  onUpdateInstagramAccessToken,
+  instagramHandle,
+  onUpdateInstagramHandle,
+  logoUrl,
+  onUpdateLogoUrl
+}: AdminPanelModalProps) {
+  if (!isOpen) return null;
+
+  const [authenticated, setAuthenticated] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('abayatopia_admin_authed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [passwordInput, setPasswordInput] = useState('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
+  const [successToast, setSuccessToast] = useState<string | null>(null);
+
+  // Filters
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Form states
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [isAddingProduct, setIsAddingProduct] = useState(false);
+  const [prodForm, setProdForm] = useState({
+    name: '',
+    category: categories[0]?.id || 'plain-abayas',
+    price: 0,
+    originalPrice: 0,
+    imageUrl: '',
+    imageUrl2: '',
+    imageUrl3: '',
+    imageUrl4: '',
+    description: '',
+    zoomMaterial: '',
+    sizes: '54, 56, 58, 60',
+    colors: 'Jet Black, Midnight Blue',
+    features: 'Premium Heavy Crepe Weight\nCustom hand stitches',
+    quantity: 10
+  });
+
+  const [editingPost, setEditingPost] = useState<BlogPost | null>(null);
+  const [isAddingPost, setIsAddingPost] = useState(false);
+  const [postForm, setPostForm] = useState({
+    title: '',
+    category: 'Modest Living',
+    snippet: '',
+    content: '',
+    readTime: '5 min read',
+    imageUrl: ''
+  });
+
+  const [editingSlide, setEditingSlide] = useState<HeroSlide | null>(null);
+  const [isAddingSlide, setIsAddingSlide] = useState(false);
+  const [slideForm, setSlideForm] = useState({
+    title: '',
+    category: '',
+    subtitle: '',
+    ctaText: 'EXPLORE COLLECTION',
+    imageUrl: '',
+    note: '',
+    subCtaText: '',
+    waxSeal: false
+  });
+
+  const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+  const [isAddingCategory, setIsAddingCategory] = useState(false);
+  const [categoryForm, setCategoryForm] = useState({
+    id: '',
+    name: '',
+    displayTitle: '',
+    imageUrl: '',
+    itemCount: 0
+  });
+
+  const [localSocials, setLocalSocials] = useState(() => ({
+    instagram: socialLinks?.instagram || "https://www.instagram.com/reel/DS68o7DDUOG/?igsh=MTAwZWplZ2NubWN2YQ==",
+    facebook: socialLinks?.facebook || "https://www.facebook.com/share/r/1H81qaGfBg/",
+    tiktok: socialLinks?.tiktok || "https://vm.tiktok.com/ZSCewesYF/",
+    imo: socialLinks?.imo || ""
+  }));
+
+  const [localTelegram, setLocalTelegram] = useState(telegramRecipient || "");
+  const [localCbe, setLocalCbe] = useState(cbeAccount || "");
+  const [localTelebirr, setLocalTelebirr] = useState(telebirrNumber || "");
+
+  const [localAccessToken, setLocalAccessToken] = useState(instagramAccessToken || "");
+  const [localHandle, setLocalHandle] = useState(instagramHandle || "");
+  const [localLogoUrl, setLocalLogoUrl] = useState(logoUrl || "");
+
+  const [editingInstaPost, setEditingInstaPost] = useState<InstagramPost | null>(null);
+  const [isAddingInstaPost, setIsAddingInstaPost] = useState(false);
+  const [instaForm, setInstaForm] = useState({
+    imageUrl: '',
+    caption: '',
+    likes: 0,
+    comments: 0,
+    permalink: '',
+    taggedProductIds: [] as string[]
+  });
+
+  React.useEffect(() => {
+    if (isOpen) {
+      setLocalSocials({
+        instagram: socialLinks?.instagram || "https://www.instagram.com/reel/DS68o7DDUOG/?igsh=MTAwZWplZ2NubWN2YQ==",
+        facebook: socialLinks?.facebook || "https://www.facebook.com/share/r/1H81qaGfBg/",
+        tiktok: socialLinks?.tiktok || "https://vm.tiktok.com/ZSCewesYF/",
+        imo: socialLinks?.imo || ""
+      });
+      setLocalTelegram(telegramRecipient || "");
+      setLocalCbe(cbeAccount || "");
+      setLocalTelebirr(telebirrNumber || "");
+      setLocalAccessToken(instagramAccessToken || "");
+      setLocalHandle(instagramHandle || "");
+      setLocalLogoUrl(logoUrl || "");
+    }
+  }, [socialLinks, telegramRecipient, cbeAccount, telebirrNumber, instagramAccessToken, instagramHandle, logoUrl, isOpen]);
+
+  const [subscribers, setSubscribers] = useState<string[]>([]);
+  const [newSubEmail, setNewSubEmail] = useState('');
+
+  const [cloudinaryCloudName, setCloudinaryCloudName] = useState(() => getCloudinaryConfig().cloudName);
+  const [cloudinaryUploadPreset, setCloudinaryUploadPreset] = useState(() => getCloudinaryConfig().uploadPreset);
+  const [cloudinaryApiKey, setCloudinaryApiKey] = useState(() => getCloudinaryConfig().apiKey || '');
+  const [cloudinaryApiSecret, setCloudinaryApiSecret] = useState(() => getCloudinaryConfig().apiSecret || '');
+
+  const [firebaseUsers, setFirebaseUsers] = useState<UserProfile[]>([]);
+  const [usersLoading, setUsersLoading] = useState(false);
+
+  const fetchFirebaseUsers = async () => {
+    if (!auth.currentUser) {
+      console.warn("Skipping fetching firebase users: user not authenticated in Firebase.");
+      return;
+    }
+    const email = auth.currentUser.email;
+    const isKnownAdmin = email === 'meymunamohammed853@gmail.com' || email === 'admin@hawlet.com' || email?.startsWith('admin');
+    if (!isKnownAdmin) {
+      console.warn("Skipping fetching firebase users: authenticated user is not an administrator.");
+      return;
+    }
+
+    setUsersLoading(true);
+    try {
+      const colRef = collection(db, "users");
+      const snap = await getDocs(colRef);
+      const list = snap.docs.map(doc => ({ uid: doc.id, ...doc.data() } as UserProfile));
+      setFirebaseUsers(list);
+    } catch (err) {
+      console.error("Error fetching firebase users:", err);
+    } finally {
+      setUsersLoading(false);
+    }
+  };
+
+  const handleToggleUserRole = async (user: UserProfile) => {
+    try {
+      const newRole = user.role === 'admin' ? 'user' : 'admin';
+      const docRef = doc(db, "users", user.uid);
+      await updateDoc(docRef, { role: newRole });
+      setFirebaseUsers(prev => prev.map(u => u.uid === user.uid ? { ...u, role: newRole } : u));
+      triggerToast(`✨ Successfully updated ${user.displayName || 'user'} to ${newRole}!`);
+    } catch (err) {
+      console.error("Error updating user role:", err);
+      triggerToast("❌ Failed to update user role.");
+    }
+  };
+
+  const handleDeleteUser = async (uid: string) => {
+    if (!window.confirm("Are you sure you want to delete this user profile? This action cannot be undone.")) return;
+    try {
+      const docRef = doc(db, "users", uid);
+      await deleteDoc(docRef);
+      setFirebaseUsers(prev => prev.filter(u => u.uid !== uid));
+      triggerToast("✨ User profile successfully removed from database.");
+    } catch (err) {
+      console.error("Error deleting user profile:", err);
+      triggerToast("❌ Failed to delete user profile.");
+    }
+  };
+
+  React.useEffect(() => {
+    if (isOpen) {
+      if (authenticated) {
+        fetchFirebaseUsers();
+      }
+      try {
+        const stored = localStorage.getItem('fustaann_subscribers');
+        if (stored) {
+          setSubscribers(JSON.parse(stored));
+        } else {
+          const defaults = ['customer1@gmail.com', 'vip.buyer@yahoo.com', 'modest.style@boutique.et'];
+          localStorage.setItem('fustaann_subscribers', JSON.stringify(defaults));
+          setSubscribers(defaults);
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  }, [isOpen, authenticated]);
+
+  const handleDeleteSubscriber = (emailToDelete: string) => {
+    if (window.confirm(`Are you sure you want to delete subscriber ${emailToDelete}?`)) {
+      const updated = subscribers.filter(email => email !== emailToDelete);
+      setSubscribers(updated);
+      try {
+        localStorage.setItem('fustaann_subscribers', JSON.stringify(updated));
+        triggerToast("🗑️ Subscriber deleted successfully!");
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  };
+
+  const handleAddSubscriberManually = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newSubEmail.trim()) return;
+    const cleanEmail = newSubEmail.trim().toLowerCase();
+    if (subscribers.includes(cleanEmail)) {
+      triggerToast("⚠️ Email is already subscribed!");
+      return;
+    }
+    const updated = [...subscribers, cleanEmail];
+    setSubscribers(updated);
+    try {
+      localStorage.setItem('fustaann_subscribers', JSON.stringify(updated));
+      setNewSubEmail('');
+      triggerToast("✨ New subscriber registered successfully!");
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const triggerToast = (msg: string) => {
+    setSuccessToast(msg);
+    setTimeout(() => {
+      setSuccessToast(null);
+    }, 3000);
+  };
+
+  // --- ENTERPRISE ADMIN EXTENSIONS ---
+  // 1. Role-Based Access Control State
+  const [currentRole, setCurrentRole] = useState<'Admin' | 'Editor' | 'Viewer'>(() => {
+    try {
+      return (sessionStorage.getItem('hawlet_admin_role') as any) || 'Admin';
+    } catch {
+      return 'Admin';
+    }
+  });
+
+  const [permissions, setPermissions] = useState(() => {
+    try {
+      const stored = localStorage.getItem('hawlet_admin_permissions');
+      return stored ? JSON.parse(stored) : {
+        manageProducts: true,
+        manageOrders: true,
+        manageFinance: true,
+        manageSettings: true,
+      };
+    } catch {
+      return {
+        manageProducts: true,
+        manageOrders: true,
+        manageFinance: true,
+        manageSettings: true,
+      };
+    }
+  });
+
+  const checkPermission = (perm: 'manageProducts' | 'manageOrders' | 'manageFinance' | 'manageSettings'): boolean => {
+    if (currentRole === 'Viewer') return false;
+    if (currentRole === 'Editor' && perm === 'manageSettings') return false;
+    return (permissions as any)[perm];
+  };
+
+  const guardAction = (perm: 'manageProducts' | 'manageOrders' | 'manageFinance' | 'manageSettings'): boolean => {
+    if (!checkPermission(perm)) {
+      triggerToast(`🚫 Access Denied: Missing ${perm} permissions!`);
+      return false;
+    }
+    return true;
+  };
+
+  const handleExportBackup = () => {
+    try {
+      const backupData = {
+        products,
+        orders,
+        categories,
+        coupons,
+        storeSettings,
+        subscribers
+      };
+      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(backupData, null, 2));
+      const downloadAnchor = document.createElement('a');
+      downloadAnchor.setAttribute("href", dataStr);
+      downloadAnchor.setAttribute("download", `hawlet_collection_backup_${new Date().toISOString().slice(0,10)}.json`);
+      document.body.appendChild(downloadAnchor);
+      downloadAnchor.click();
+      downloadAnchor.remove();
+      addLog("Exported full system database backup", "System");
+      triggerToast("💾 Backup downloaded successfully!");
+    } catch (e) {
+      alert("Export failed: " + e);
+    }
+  };
+
+  const handleImportBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!guardAction('manageSettings')) return;
+    const fileReader = new FileReader();
+    if (e.target.files && e.target.files[0]) {
+      fileReader.readAsText(e.target.files[0], "UTF-8");
+      fileReader.onload = (event) => {
+        try {
+          const parsed = JSON.parse(event.target?.result as string);
+          if (parsed.products) onUpdateProducts(parsed.products);
+          if (parsed.orders) onUpdateOrders(parsed.orders);
+          if (parsed.categories) onUpdateCategories(parsed.categories);
+          if (parsed.coupons) setCoupons(parsed.coupons);
+          if (parsed.storeSettings) setStoreSettings(parsed.storeSettings);
+          if (parsed.subscribers) {
+            setSubscribers(parsed.subscribers);
+            localStorage.setItem('fustaann_subscribers', JSON.stringify(parsed.subscribers));
+          }
+          addLog("Imported and restored system database backup", "System");
+          triggerToast("✅ Database restored successfully!");
+        } catch (err) {
+          alert("Restore failed: Invalid backup JSON schema!");
+        }
+      };
+    }
+  };
+
+  // 2. Coupons State
+  interface Coupon {
+    id: string;
+    code: string;
+    type: 'percentage' | 'fixed' | 'free_shipping';
+    value: number;
+    expiryDate: string;
+    usageLimit: number;
+    usedCount: number;
+    status: 'active' | 'expired' | 'disabled';
+  }
+  const [coupons, setCoupons] = useState<Coupon[]>(() => {
+    try {
+      const stored = localStorage.getItem('hawlet_coupons');
+      if (stored) return JSON.parse(stored);
+    } catch {}
+    return [
+      { id: '1', code: 'LUXURY10', type: 'percentage', value: 10, expiryDate: '2026-12-31', usageLimit: 100, usedCount: 42, status: 'active' },
+      { id: '2', code: 'CBEBIRR200', type: 'fixed', value: 200, expiryDate: '2026-09-30', usageLimit: 50, usedCount: 15, status: 'active' },
+      { id: '3', code: 'FREESHIPHAW', type: 'free_shipping', value: 0, expiryDate: '2026-08-15', usageLimit: 200, usedCount: 78, status: 'active' },
+      { id: '4', code: 'EIDSPECIAL', type: 'percentage', value: 25, expiryDate: '2026-05-15', usageLimit: 500, usedCount: 500, status: 'expired' }
+    ];
+  });
+
+  React.useEffect(() => {
+    try {
+      localStorage.setItem('hawlet_coupons', JSON.stringify(coupons));
+    } catch (e) {}
+  }, [coupons]);
+
+  const [couponForm, setCouponForm] = useState({
+    code: '',
+    type: 'percentage' as 'percentage' | 'fixed' | 'free_shipping',
+    value: 15,
+    expiryDate: '2026-12-31',
+    usageLimit: 100,
+    status: 'active' as 'active' | 'expired' | 'disabled'
+  });
+  const [isAddingCoupon, setIsAddingCoupon] = useState(false);
+  const [editingCoupon, setEditingCoupon] = useState<Coupon | null>(null);
+
+  const handleAddNewCoupon = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!guardAction('manageFinance')) return;
+    if (!couponForm.code.trim() || couponForm.value < 0) {
+      alert("Please fill in coupon form details correctly.");
+      return;
+    }
+    const newCp: Coupon = {
+      id: `cp-${Date.now()}`,
+      code: couponForm.code.trim().toUpperCase(),
+      type: couponForm.type,
+      value: Number(couponForm.value),
+      expiryDate: couponForm.expiryDate,
+      usageLimit: Number(couponForm.usageLimit),
+      usedCount: 0,
+      status: couponForm.status
+    };
+    setCoupons([newCp, ...coupons]);
+    setIsAddingCoupon(false);
+    addLog(`Created promotional coupon: ${newCp.code}`, "Finance");
+    triggerToast(`✨ Coupon ${newCp.code} published!`);
+  };
+
+  const handleEditCouponSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCoupon) return;
+    if (!guardAction('manageFinance')) return;
+    const updated = coupons.map(c => {
+      if (c.id === editingCoupon.id) {
+        return {
+          ...c,
+          code: couponForm.code.trim().toUpperCase(),
+          type: couponForm.type,
+          value: Number(couponForm.value),
+          expiryDate: couponForm.expiryDate,
+          usageLimit: Number(couponForm.usageLimit),
+          status: couponForm.status
+        };
+      }
+      return c;
+    });
+    setCoupons(updated);
+    setEditingCoupon(null);
+    addLog(`Updated coupon: ${couponForm.code}`, "Finance");
+    triggerToast("✔️ Coupon edited successfully!");
+  };
+
+  const handleDeleteCoupon = (id: string) => {
+    if (!guardAction('manageFinance')) return;
+    setCoupons(coupons.filter(c => c.id !== id));
+    addLog("Deleted a discount coupon", "Finance");
+    triggerToast("🗑️ Coupon removed.");
+  };
+
+  const handleToggleCouponStatus = (cp: Coupon) => {
+    if (!guardAction('manageFinance')) return;
+    const nextStatus = cp.status === 'active' ? 'disabled' : 'active';
+    setCoupons(coupons.map(c => c.id === cp.id ? { ...c, status: nextStatus as any } : c));
+    addLog(`Changed coupon ${cp.code} status to ${nextStatus}`, "Finance");
+    triggerToast(`Coupon state set to ${nextStatus}.`);
+  };
+
+  const handleAdjustStock = (prodId: string, delta: number) => {
+    if (!guardAction('manageProducts')) return;
+    const updated = products.map(p => {
+      if (p.id === prodId) {
+        const originalQuantity = p.quantity !== undefined ? p.quantity : 10;
+        const nextVal = Math.max(0, originalQuantity + delta);
+        const newMovement: StockMovement = {
+          id: `mov-${Date.now()}`,
+          productId: p.id,
+          productName: p.name,
+          type: delta > 0 ? 'in' : 'out',
+          quantity: Math.abs(delta),
+          warehouseId: 'wh-01',
+          timestamp: new Date().toLocaleDateString() + ' ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          reason: `Manual inventory adjustment of ${delta > 0 ? '+' : ''}${delta} units`
+        };
+        setStockMovements(prev => [newMovement, ...prev]);
+        addLog(`Adjusted ${p.name} stock level by ${delta > 0 ? '+' : ''}${delta} (now ${nextVal} items)`, "Catalog");
+        return { ...p, quantity: nextVal };
+      }
+      return p;
+    });
+    onUpdateProducts(updated);
+    triggerToast("📦 Stock quantity adjusted successfully!");
+  };
+
+  // 3. Inventory & Warehouse Management State
+  const [lowStockThreshold, setLowStockThreshold] = useState<number>(() => {
+    try {
+      return Number(localStorage.getItem('hawlet_low_stock_threshold') || '5');
+    } catch {
+      return 5;
+    }
+  });
+
+  interface Warehouse {
+    id: string;
+    name: string;
+    location: string;
+    manager: string;
+  }
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([
+    { id: 'wh-01', name: 'Addis Ababa Central Depot', location: 'Bole, Addis Ababa', manager: 'Meymuna Mohammed' },
+    { id: 'wh-02', name: 'Bole Medhanialem Showroom', location: 'Bole, Addis Ababa', manager: 'Abdi K.' }
+  ]);
+
+  interface StockMovement {
+    id: string;
+    productId: string;
+    productName: string;
+    type: 'in' | 'out' | 'adjustment';
+    quantity: number;
+    warehouseId: string;
+    timestamp: string;
+    reason: string;
+  }
+  const [stockMovements, setStockMovements] = useState<StockMovement[]>(() => {
+    try {
+      const stored = localStorage.getItem('hawlet_stock_movements');
+      if (stored) return JSON.parse(stored);
+    } catch {}
+    return [
+      { id: 'mov-1', productId: 'abaya-1', productName: 'Luxury Velvet Abaya', type: 'in', quantity: 50, warehouseId: 'wh-01', timestamp: '2026-06-15 10:24 AM', reason: 'Initial bulk shipment reception' },
+      { id: 'mov-2', productId: 'hijab-1', productName: 'Chiffon Silk Hijab', type: 'out', quantity: 3, warehouseId: 'wh-01', timestamp: '2026-06-28 02:15 PM', reason: 'Sales Order #HAW-8931 fulfillment' },
+      { id: 'mov-3', productId: 'dirac-1', productName: 'Exclusive Dirac Gold Edition', type: 'adjustment', quantity: -2, warehouseId: 'wh-02', timestamp: '2026-06-30 11:00 AM', reason: 'Boutique sample display allocation' }
+    ];
+  });
+
+  React.useEffect(() => {
+    try {
+      localStorage.setItem('hawlet_stock_movements', JSON.stringify(stockMovements));
+    } catch (e) {}
+  }, [stockMovements]);
+
+  // 4. Store & Localization Settings
+  const [storeSettings, setStoreSettings] = useState(() => {
+    try {
+      const stored = localStorage.getItem('hawlet_store_settings');
+      return stored ? JSON.parse(stored) : {
+        storeName: 'Hawlet Collection',
+        email: 'info@hawletcollection.com',
+        phone: '+251 911 000 000',
+        address: 'Bole, Addis Ababa, Ethiopia',
+        currency: 'ETB',
+        currencySymbol: 'Br',
+        taxRatePercent: 15,
+        baseShippingCost: 150,
+        emailTemplateOrderConfirmation: 'Dear {{customer_name}},\n\nThank you for choosing Hawlet Collection. Your order {{order_id}} has been received and is being processed for modest elegance.\n\nWarm regards,\nHawlet Collection Team',
+        smsTemplateLowStock: 'ALERT: Stock level for {{product_name}} is low ({{stock_level}} items remaining) in {{warehouse_name}}.'
+      };
+    } catch {
+      return {
+        storeName: 'Hawlet Collection',
+        email: 'info@hawletcollection.com',
+        phone: '+251 911 000 000',
+        address: 'Bole, Addis Ababa, Ethiopia',
+        currency: 'ETB',
+        currencySymbol: 'Br',
+        taxRatePercent: 15,
+        baseShippingCost: 150,
+        emailTemplateOrderConfirmation: 'Dear {{customer_name}},\n\nThank you for choosing Hawlet Collection. Your order {{order_id}} has been received and is being processed for modest elegance.\n\nWarm regards,\nHawlet Collection Team',
+        smsTemplateLowStock: 'ALERT: Stock level for {{product_name}} is low ({{stock_level}} items remaining) in {{warehouse_name}}.'
+      };
+    }
+  });
+
+  // 5. Activity Logs State
+  interface ActivityLog {
+    id: string;
+    timestamp: string;
+    user: string;
+    role: string;
+    action: string;
+    category: string;
+  }
+  const [activityLogs, setActivityLogs] = useState<ActivityLog[]>(() => {
+    try {
+      const stored = localStorage.getItem('hawlet_admin_logs');
+      if (stored) return JSON.parse(stored);
+    } catch {}
+    return [
+      { id: 'log-1', timestamp: '2026-07-01 10:45 AM', user: 'meymunamohammed853@gmail.com', role: 'Admin', action: 'System logged in successfully', category: 'Security' },
+      { id: 'log-2', timestamp: '2026-07-01 11:15 AM', user: 'meymunamohammed853@gmail.com', role: 'Admin', action: 'Duplicated Luxury Chiffon Abaya product SKU', category: 'Catalog' },
+      { id: 'log-3', timestamp: '2026-07-01 11:30 AM', user: 'meymunamohammed853@gmail.com', role: 'Admin', action: 'Approved and published customer reviews', category: 'Reviews' }
+    ];
+  });
+
+  const addLog = (action: string, category: string) => {
+    const newLog: ActivityLog = {
+      id: `log-${Date.now()}`,
+      timestamp: new Date().toLocaleDateString() + ' ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      user: 'meymunamohammed853@gmail.com',
+      role: currentRole,
+      action,
+      category
+    };
+    setActivityLogs(prev => {
+      const updated = [newLog, ...prev].slice(0, 100);
+      try {
+        localStorage.setItem('hawlet_admin_logs', JSON.stringify(updated));
+      } catch (e) {}
+      return updated;
+    });
+  };
+
+  // Real-time notification hub state
+  const [notifications, setNotifications] = useState<Array<{ id: string; title: string; desc: string; type: 'info' | 'warning' | 'success'; date: string; read: boolean }>>([
+    { id: 'notif-1', title: 'New CBE Birr Payment Review', desc: 'Order #HAW-8931 requires bank slip verification', type: 'warning', date: '5 mins ago', read: false },
+    { id: 'notif-2', title: 'Low Stock Level Detected', desc: 'Exclusive Silk Dirac has only 2 items remaining', type: 'warning', date: '20 mins ago', read: false },
+    { id: 'notif-3', title: 'Newsletter Subscriber Added', desc: 'vip.buyer@yahoo.com successfully registered', type: 'success', date: '1 hr ago', read: true },
+    { id: 'notif-4', title: 'Telebirr Payout Completed', desc: 'Transfer of 12,450 Br approved', type: 'success', date: '3 hrs ago', read: true }
+  ]);
+
+  // --- PRODUCT MANAGEMENT ---
+  const handleAddNewProduct = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!guardAction('manageProducts')) return;
+    if (!prodForm.name.trim() || !prodForm.imageUrl.trim() || prodForm.price <= 0) {
+      alert("Please fill in the required fields correctly.");
+      return;
+    }
+
+    const nId = prodForm.name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
+    const newProd: Product = {
+      id: `${nId}-${Date.now()}`,
+      name: prodForm.name,
+      category: prodForm.category,
+      price: Number(prodForm.price),
+      originalPrice: prodForm.originalPrice ? Number(prodForm.originalPrice) : Number(prodForm.price),
+      isSale: Number(prodForm.originalPrice) > Number(prodForm.price),
+      discountPercent: Number(prodForm.originalPrice) > Number(prodForm.price)
+        ? Math.round(((Number(prodForm.originalPrice) - Number(prodForm.price)) / Number(prodForm.originalPrice)) * 100)
+        : undefined,
+      imageUrl: prodForm.imageUrl,
+      imageUrls: [
+        prodForm.imageUrl,
+        prodForm.imageUrl2,
+        prodForm.imageUrl3,
+        prodForm.imageUrl4
+      ].map(url => url.trim()).filter(Boolean),
+      description: prodForm.description || "No description provided.",
+      rating: 5.0,
+      reviewCount: 0,
+      sizes: prodForm.sizes.split(',').map(s => s.trim()).filter(Boolean),
+      colors: prodForm.colors.split(',').map(c => c.trim()).filter(Boolean),
+      features: prodForm.features.split('\n').map(f => f.trim()).filter(Boolean),
+      zoomMaterial: prodForm.zoomMaterial || "Premium Crepe",
+      quantity: Number(prodForm.quantity)
+    };
+
+    onUpdateProducts([newProd, ...products]);
+    setIsAddingProduct(false);
+    resetProdForm();
+    addLog(`Added new product: ${newProd.name}`, "Catalog");
+    triggerToast("✨ New Abaya successfully added to catalog!");
+  };
+
+  const handleDuplicateProduct = (prod: Product) => {
+    if (!guardAction('manageProducts')) return;
+    const dup: Product = {
+      ...prod,
+      id: `${prod.id}-copy-${Date.now()}`,
+      name: `${prod.name} (Copy)`,
+      quantity: prod.quantity !== undefined ? prod.quantity : 10
+    };
+    onUpdateProducts([dup, ...products]);
+    addLog(`Duplicated product: ${prod.name}`, "Catalog");
+    triggerToast("✨ Product SKU duplicated successfully!");
+  };
+
+  const handleEditProduct = (prod: Product) => {
+    setEditingProduct(prod);
+    const extra = prod.imageUrls || [];
+    setProdForm({
+      name: prod.name,
+      category: prod.category,
+      price: prod.price,
+      originalPrice: prod.originalPrice,
+      imageUrl: prod.imageUrl || extra[0] || '',
+      imageUrl2: extra[1] || '',
+      imageUrl3: extra[2] || '',
+      imageUrl4: extra[3] || '',
+      description: prod.description,
+      zoomMaterial: prod.zoomMaterial || '',
+      sizes: prod.sizes.join(', '),
+      colors: prod.colors.join(', '),
+      features: prod.features.join('\n'),
+      quantity: prod.quantity !== undefined ? prod.quantity : 10
+    });
+  };
+
+  const handleSaveProductEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingProduct) return;
+    if (!guardAction('manageProducts')) return;
+
+    const updated = products.map(p => {
+      if (p.id === editingProduct.id) {
+        return {
+          ...p,
+          name: prodForm.name,
+          category: prodForm.category,
+          price: Number(prodForm.price),
+          originalPrice: prodForm.originalPrice ? Number(prodForm.originalPrice) : Number(prodForm.price),
+          isSale: Number(prodForm.originalPrice) > Number(prodForm.price),
+          discountPercent: Number(prodForm.originalPrice) > Number(prodForm.price)
+            ? Math.round(((Number(prodForm.originalPrice) - Number(prodForm.price)) / Number(prodForm.originalPrice)) * 100)
+            : undefined,
+          imageUrl: prodForm.imageUrl,
+          imageUrls: [
+            prodForm.imageUrl,
+            prodForm.imageUrl2,
+            prodForm.imageUrl3,
+            prodForm.imageUrl4
+          ].map(url => url.trim()).filter(Boolean),
+          description: prodForm.description,
+          zoomMaterial: prodForm.zoomMaterial,
+          sizes: prodForm.sizes.split(',').map(s => s.trim()).filter(Boolean),
+          colors: prodForm.colors.split(',').map(c => c.trim()).filter(Boolean),
+          features: prodForm.features.split('\n').map(f => f.trim()).filter(Boolean),
+          quantity: Number(prodForm.quantity)
+        };
+      }
+      return p;
+    });
+
+    onUpdateProducts(updated);
+    setEditingProduct(null);
+    resetProdForm();
+    addLog(`Updated product: ${prodForm.name}`, "Catalog");
+    triggerToast("✔️ Product details updated successfully!");
+  };
+
+  const handleDeleteProduct = (id: string) => {
+    if (!guardAction('manageProducts')) return;
+    if (confirm("Are you sure you want to delete this abaya from the store catalogue?")) {
+      const targetProd = products.find(p => p.id === id);
+      const prodName = targetProd ? targetProd.name : id;
+      onUpdateProducts(products.filter(p => p.id !== id));
+      addLog(`Deleted product: ${prodName}`, "Catalog");
+      triggerToast("🗑️ Product removed from catalogue.");
+    }
+  };
+
+  const resetProdForm = () => {
+    setProdForm({
+      name: '',
+      category: categories[0]?.id || 'plain-abayas',
+      price: 0,
+      originalPrice: 0,
+      imageUrl: '',
+      imageUrl2: '',
+      imageUrl3: '',
+      imageUrl4: '',
+      description: '',
+      zoomMaterial: '',
+      sizes: '54, 56, 58, 60',
+      colors: 'Jet Black, Midnight Blue',
+      features: 'Premium Heavy Crepe Weight\nCustom embroidery stitches',
+      quantity: 10
+    });
+  };
+
+  // --- BLOG MANAGEMENT ---
+  const handleAddNewPost = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!postForm.title.trim() || !postForm.content.trim() || !postForm.imageUrl.trim()) {
+      alert("Please fill in all editorial fields correctly.");
+      return;
+    }
+
+    const newPost: BlogPost = {
+      id: `post-${Date.now()}`,
+      title: postForm.title,
+      category: postForm.category,
+      snippet: postForm.snippet || postForm.content.slice(0, 100) + "...",
+      content: postForm.content,
+      imageUrl: postForm.imageUrl,
+      date: new Date().toISOString().split('T')[0],
+      readTime: postForm.readTime || '3 min read'
+    };
+
+    onUpdatePosts([newPost, ...posts]);
+    setIsAddingPost(false);
+    resetPostForm();
+    triggerToast("✍️ Editorial article published successfully!");
+  };
+
+  const handleEditPost = (post: BlogPost) => {
+    setEditingPost(post);
+    setPostForm({
+      title: post.title,
+      category: post.category,
+      snippet: post.snippet,
+      content: post.content,
+      readTime: post.readTime,
+      imageUrl: post.imageUrl
+    });
+  };
+
+  const handleSavePostEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPost) return;
+
+    const updated = posts.map(b => {
+      if (b.id === editingPost.id) {
+        return {
+          ...b,
+          title: postForm.title,
+          category: postForm.category,
+          snippet: postForm.snippet || postForm.content.slice(0, 100) + "...",
+          content: postForm.content,
+          imageUrl: postForm.imageUrl,
+          readTime: postForm.readTime
+        };
+      }
+      return b;
+    });
+
+    onUpdatePosts(updated);
+    setEditingPost(null);
+    resetPostForm();
+    triggerToast("✔️ Content article updated successfully!");
+  };
+
+  const handleDeletePost = (id: string) => {
+    if (confirm("Are you sure you want to delete this editorial article?")) {
+      onUpdatePosts(posts.filter(p => p.id !== id));
+      triggerToast("🗑️ Article permanently deleted.");
+    }
+  };
+
+  const resetPostForm = () => {
+    setPostForm({
+      title: '',
+      category: 'Modest Living',
+      snippet: '',
+      content: '',
+      readTime: '5 min read',
+      imageUrl: ''
+    });
+  };
+
+  // --- SLIDES MANAGEMENT ---
+  const handleAddNewSlide = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!slideForm.title.trim() || !slideForm.category.trim() || !slideForm.imageUrl.trim()) {
+      alert("Please fill in the required fields correctly.");
+      return;
+    }
+
+    const newSlide: HeroSlide = {
+      id: `slide-${Date.now()}`,
+      category: slideForm.category.toUpperCase(),
+      subtitle: slideForm.subtitle,
+      title: slideForm.title,
+      ctaText: slideForm.ctaText || "EXPLORE COLLECTION",
+      imageUrl: slideForm.imageUrl,
+      note: slideForm.note || undefined,
+      subCtaText: slideForm.subCtaText || undefined,
+      waxSeal: slideForm.waxSeal
+    };
+
+    onUpdateSlides([...slides, newSlide]);
+    setIsAddingSlide(false);
+    resetSlideForm();
+    triggerToast("✨ New Promo slide successfully added!");
+  };
+
+  const handleEditSlide = (slide: HeroSlide) => {
+    setEditingSlide(slide);
+    setSlideForm({
+      title: slide.title,
+      category: slide.category,
+      subtitle: slide.subtitle,
+      ctaText: slide.ctaText,
+      imageUrl: slide.imageUrl,
+      note: slide.note || '',
+      subCtaText: slide.subCtaText || '',
+      waxSeal: !!slide.waxSeal
+    });
+  };
+
+  const handleSaveSlideEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSlide) return;
+
+    const updated = slides.map(s => {
+      if (s.id === editingSlide.id) {
+        return {
+          ...s,
+          title: slideForm.title,
+          category: slideForm.category.toUpperCase(),
+          subtitle: slideForm.subtitle,
+          ctaText: slideForm.ctaText,
+          imageUrl: slideForm.imageUrl,
+          note: slideForm.note || undefined,
+          subCtaText: slideForm.subCtaText || undefined,
+          waxSeal: slideForm.waxSeal
+        };
+      }
+      return s;
+    });
+
+    onUpdateSlides(updated);
+    setEditingSlide(null);
+    resetSlideForm();
+    triggerToast("✔️ Slideshow updated successfully!");
+  };
+
+  const handleDeleteSlide = (id: string) => {
+    if (confirm("Are you sure you want to delete this home slide?")) {
+      onUpdateSlides(slides.filter(s => s.id !== id));
+      triggerToast("🗑️ Slide removed.");
+    }
+  };
+
+  const resetSlideForm = () => {
+    setSlideForm({
+      title: '',
+      category: '',
+      subtitle: '',
+      ctaText: 'EXPLORE COLLECTION',
+      imageUrl: '',
+      note: '',
+      subCtaText: '',
+      waxSeal: false
+    });
+  };
+
+  // --- INSTAGRAM MANAGEMENT ---
+  const handleAddNewInstaPost = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!instaForm.imageUrl.trim() || !instaForm.caption.trim()) {
+      alert("Please fill in the image URL and caption correctly.");
+      return;
+    }
+
+    const newInstaPost: InstagramPost = {
+      id: `insta-${Date.now()}`,
+      imageUrl: instaForm.imageUrl,
+      caption: instaForm.caption,
+      likes: Number(instaForm.likes) || 0,
+      comments: Number(instaForm.comments) || 0,
+      permalink: instaForm.permalink || `https://instagram.com/${instagramHandle}`,
+      timestamp: new Date().toISOString(),
+      taggedProductIds: instaForm.taggedProductIds
+    };
+
+    onUpdateInstagramPosts([newInstaPost, ...instagramPosts]);
+    setIsAddingInstaPost(false);
+    resetInstaForm();
+    triggerToast("📸 Instagram feed post successfully added!");
+  };
+
+  const handleEditInstaPost = (post: InstagramPost) => {
+    setEditingInstaPost(post);
+    setInstaForm({
+      imageUrl: post.imageUrl,
+      caption: post.caption,
+      likes: post.likes,
+      comments: post.comments,
+      permalink: post.permalink,
+      taggedProductIds: post.taggedProductIds || []
+    });
+  };
+
+  const handleSaveInstaPostEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingInstaPost) return;
+
+    const updated = instagramPosts.map(p => {
+      if (p.id === editingInstaPost.id) {
+        return {
+          ...p,
+          imageUrl: instaForm.imageUrl,
+          caption: instaForm.caption,
+          likes: Number(instaForm.likes) || 0,
+          comments: Number(instaForm.comments) || 0,
+          permalink: instaForm.permalink || `https://instagram.com/${instagramHandle}`,
+          taggedProductIds: instaForm.taggedProductIds
+        };
+      }
+      return p;
+    });
+
+    onUpdateInstagramPosts(updated);
+    setEditingInstaPost(null);
+    resetInstaForm();
+    triggerToast("✔️ Instagram post details updated successfully!");
+  };
+
+  const handleDeleteInstaPost = (id: string) => {
+    if (confirm("Are you sure you want to delete this post from the brand's Instagram feed?")) {
+      onUpdateInstagramPosts(instagramPosts.filter(p => p.id !== id));
+      triggerToast("🗑️ Instagram post removed.");
+    }
+  };
+
+  const resetInstaForm = () => {
+    setInstaForm({
+      imageUrl: '',
+      caption: '',
+      likes: 0,
+      comments: 0,
+      permalink: '',
+      taggedProductIds: []
+    });
+  };
+
+  // --- CATEGORIES MANAGEMENT ---
+  const handleEditCategory = (cat: Category) => {
+    setEditingCategory(cat);
+    setCategoryForm({
+      id: cat.id,
+      name: cat.name,
+      displayTitle: cat.displayTitle,
+      imageUrl: cat.imageUrl,
+      itemCount: cat.itemCount
+    });
+  };
+
+  const handleSaveCategoryEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCategory) return;
+
+    const updated = categories.map(c => {
+      if (c.id === editingCategory.id) {
+        return {
+          ...c,
+          name: categoryForm.name,
+          displayTitle: categoryForm.displayTitle,
+          imageUrl: categoryForm.imageUrl,
+          itemCount: Math.max(0, categoryForm.itemCount)
+        };
+      }
+      return c;
+    });
+
+    onUpdateCategories(updated);
+    setEditingCategory(null);
+    resetCategoryForm();
+    triggerToast("✔️ Category updated successfully!");
+  };
+
+  const handleAddNewCategory = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanId = categoryForm.id.trim().toLowerCase().replace(/\s+/g, '-');
+    if (!cleanId) {
+      alert("Invalid ID!");
+      return;
+    }
+    
+    // Check duplication
+    if (categories.some(c => c.id === cleanId)) {
+      alert("A category with this ID already exists!");
+      return;
+    }
+
+    const newCat: Category = {
+      id: cleanId,
+      name: categoryForm.name,
+      displayTitle: categoryForm.displayTitle,
+      imageUrl: categoryForm.imageUrl,
+      itemCount: Math.max(0, categoryForm.itemCount)
+    };
+
+    onUpdateCategories([...categories, newCat]);
+    setIsAddingCategory(false);
+    resetCategoryForm();
+    triggerToast("✔️ New category added successfully!");
+  };
+
+  const handleDeleteCategory = (id: string) => {
+    if (confirm("Are you sure you want to delete this category? Any products with this category identifier will no longer map properly.")) {
+      onUpdateCategories(categories.filter(c => c.id !== id));
+      triggerToast("🗑️ Category removed.");
+    }
+  };
+
+  const resetCategoryForm = () => {
+    setCategoryForm({
+      id: '',
+      name: '',
+      displayTitle: '',
+      imageUrl: '',
+      itemCount: 0
+    });
+  };
+
+  // --- ORDERS MANAGEMENT ---
+  const handleUpdateOrderStatus = (orderId: string, status: string) => {
+    const updated = orders.map(o => {
+      if (o.id === orderId) {
+        return { ...o, status };
+      }
+      return o;
+    });
+    onUpdateOrders(updated);
+    triggerToast(`📦 Order status updated to: ${status}`);
+  };
+
+  const handleDeleteOrder = (orderId: string) => {
+    if (confirm("Are you sure you want to delete/archive this purchase order invoice?")) {
+      onUpdateOrders(orders.filter(o => o.id !== orderId));
+      triggerToast("🗑️ Order deleted of records.");
+    }
+  };
+
+  // --- REVIEWS MANAGEMENT ---
+  const handleDeleteReview = (revId: string) => {
+    if (confirm("Do you want to delete this guest review from the live site?")) {
+      onUpdateReviews(reviews.filter(r => r.id !== revId));
+      triggerToast("🗑️ Review deleted from database.");
+    }
+  };
+
+  // --- INQUIRIES MANAGEMENT ---
+  const handleDeleteInquiry = (inqId: string) => {
+    if (confirm("Do you want to clear this customer inquiry message?")) {
+      onUpdateInquiries(inquiries.filter(i => i.id !== inqId));
+      triggerToast("🗑️ Message cleared.");
+    }
+  };
+
+  // Filter lists based on Search bar
+  const filteredProducts = products.filter(p => 
+    p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    p.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    (p.zoomMaterial && p.zoomMaterial.toLowerCase().includes(searchQuery.toLowerCase()))
+  );
+
+  const filteredOrders = orders.filter(o => 
+    o.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    o.fullName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    o.phone.includes(searchQuery) ||
+    o.paymentMethod.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  return (
+    <AnimatePresence>
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 overflow-hidden font-sans text-left">
+        {/* Backdrop Filter */}
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={onClose}
+          className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs"
+          id="admin-backdrop"
+        />
+
+        {/* Console Panel Frame */}
+        <motion.div
+          initial={{ opacity: 0, scale: 0.98, y: 10 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.98, y: 10 }}
+          className="relative bg-white w-full max-w-6xl h-[94vh] sm:h-[88vh] rounded-sm shadow-2xl flex flex-col z-10 border border-[#ffcfd7] overflow-hidden"
+          id="admin-console-window"
+        >
+          {/* Header Bar */}
+          <div className="bg-gradient-to-r from-[#4d0c17] via-[#801325] to-[#4d0c17] text-white px-5 py-4 flex justify-between items-center select-none shrink-0 border-b border-[#ffd6dd]">
+            <div className="flex items-center space-x-3 text-left">
+              <div className="bg-[#ff4970] text-white px-2.5 py-1 rounded-sm font-black tracking-widest text-[9.5px]">
+                SYSTEM CONTROL HUB
+              </div>
+              <div>
+                <h2 className="text-sm font-black tracking-[0.25em] text-white uppercase leading-none">
+                  Hawlet Collection System Management
+                </h2>
+                <span className="text-[9px] text-[#ffccd5] font-bold uppercase tracking-wider block mt-1">
+                  Secure Operational Live Store Dashboard
+                </span>
+              </div>
+            </div>
+
+            {/* Exit control */}
+            <div className="flex items-center space-x-2.5">
+              {authenticated && (
+                <button
+                  onClick={() => {
+                    try {
+                      sessionStorage.removeItem('abayatopia_admin_authed');
+                    } catch (err) {}
+                    setAuthenticated(false);
+                    triggerToast("🔒 Administrative console locked.");
+                  }}
+                  className="px-3 py-1.5 bg-[#ff4970] hover:bg-[#e03b5f] text-white rounded-xs border border-[#ffb3c1] transition-all text-[9.5px] font-extrabold uppercase tracking-widest focus:outline-none cursor-pointer"
+                  title="Lock session"
+                  id="lock-admin-console-btn"
+                >
+                  Lock Console
+                </button>
+              )}
+              <button
+                onClick={onClose}
+                className="p-1.5 bg-[#ff4970]/30 hover:bg-[#ff4970]/50 rounded-full border border-[#ffccd5]/50 transition-colors text-white focus:outline-none cursor-pointer"
+                title="Close System Hub"
+                aria-label="Dismiss dashboard administrative modal"
+                id="close-admin-hub-icon"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+
+          {/* Quick Alert notification toast inside panel */}
+          <AnimatePresence>
+            {successToast && (
+              <motion.div
+                initial={{ opacity: 0, y: -20 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -20 }}
+                className="absolute top-18 left-1/2 -translate-x-1/2 z-50 bg-stone-900 border border-stone-700 text-amber-200 py-2.5 px-6 rounded-sm shadow-xl font-bold text-xs tracking-wider"
+                id="control-success-toast"
+              >
+                {successToast}
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {!authenticated ? (
+            <div className="flex-1 flex flex-col justify-center items-center bg-[#fff5f6] p-6 sm:p-12 text-center select-none font-sans">
+              <div className="w-full max-w-md bg-white border border-[#ffcfd8] p-8 rounded-md shadow-lg space-y-6">
+                
+                {/* Logo lock graphic */}
+                <div className="flex flex-col items-center">
+                  <div className="w-14 h-14 rounded-full bg-[#ffeef1] flex items-center justify-center border border-[#ffb3c1] text-[#ff4970] mb-4 animate-pulse">
+                    <Lock size={22} className="stroke-[1.5]" />
+                  </div>
+                  <h3 className="text-sm font-black uppercase tracking-[0.25em] text-[#801325]">
+                    Staff Verification Required
+                  </h3>
+                  <p className="text-[11px] text-stone-550 font-bold uppercase tracking-wider mt-1.5 leading-relaxed text-center">
+                    Authorized Hawlet Collection personnel only
+                  </p>
+                </div>
+
+                <form 
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (passwordInput.trim() === 'abaya2026' || passwordInput.trim() === 'admin') {
+                      try {
+                        sessionStorage.setItem('abayatopia_admin_authed', 'true');
+                      } catch (err) {}
+                      setAuthenticated(true);
+                      triggerToast("🗝️ Access Granted. Welcome back, staff!");
+                    } else {
+                      setErrorMsg("Incorrect access credentials. Please try again.");
+                      setPasswordInput('');
+                      setTimeout(() => setErrorMsg(null), 4000);
+                    }
+                  }}
+                  className="space-y-4"
+                >
+                  <div className="text-left font-sans">
+                    <label className="block text-[10px] text-stone-500 font-extrabold uppercase tracking-widest mb-1.5">
+                      Passcode Credentials
+                    </label>
+                    <div className="relative">
+                      <input
+                        type="password"
+                        placeholder="••••••••"
+                        value={passwordInput}
+                        onChange={(e) => setPasswordInput(e.target.value)}
+                        className="w-full text-center tracking-widest font-mono text-sm uppercase px-4 py-3 border border-[#ffd1d9] rounded-sm focus:outline-none focus:border-[#ff4970] focus:ring-1 focus:ring-[#ff4970] transition-all font-semibold text-stone-900 bg-[#fffbfa]"
+                        required
+                        autoFocus
+                      />
+                    </div>
+                    {errorMsg && (
+                      <span className="text-[10px] font-bold text-red-650 block mt-2 text-center">
+                        ⚠️ {errorMsg}
+                      </span>
+                    )}
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full bg-[#ff4970] text-white hover:bg-[#e03b5f] py-3.5 text-[11px] font-black tracking-widest uppercase rounded-sm transition-all focus:outline-none cursor-pointer flex items-center justify-center space-x-2 shadow-sm"
+                  >
+                    <span>Authenticate Console</span>
+                  </button>
+                </form>
+
+                <div className="border-t border-[#ffe6eb] pt-5 text-center">
+                  <span className="text-[10px] text-stone-400 font-bold uppercase tracking-wider block">
+                    Boutique Staff Passcode:
+                  </span>
+                  <div className="bg-[#fff5f6] border border-[#ffccd5] rounded-sm px-3.5 py-2 mt-2 inline-block">
+                    <code className="text-[#e22f56] font-black tracking-wider text-[11px] font-mono select-all">abaya2026</code>
+                  </div>
+                </div>
+
+              </div>
+            </div>
+          ) : (
+            /* Inner Layout Split: Sidebar tabs and Main view area */
+            <div className="flex-1 flex flex-col md:flex-row overflow-hidden bg-white">
+            
+            {/* LEFT: Sidebar Tabs Column */}
+            <div className="w-full md:w-60 bg-[#FFF9FA] border-r border-[#F7D9E3]/70 p-4 shrink-0 flex flex-col overflow-y-auto select-none gap-3">
+              
+              {/* BRAND STYLE & ROLE INDICATOR */}
+              <div className="bg-white border border-[#F7D9E3] rounded-sm p-3 shadow-xs space-y-2 text-left">
+                <div className="flex items-center space-x-2">
+                  <div className="w-2.5 h-2.5 rounded-full bg-[#C8A46B] animate-pulse"></div>
+                  <span className="text-[10px] text-stone-500 font-extrabold uppercase tracking-widest">Boutique Console</span>
+                </div>
+                <h4 className="text-xs font-bold text-stone-850">Hawlet Collection</h4>
+                
+                {/* Interactive Role Switcher */}
+                <div className="pt-2 border-t border-stone-100 space-y-1">
+                  <label className="block text-[9px] text-stone-400 font-bold uppercase tracking-wider">Simulated Role</label>
+                  <select 
+                    value={currentRole} 
+                    onChange={(e) => {
+                      const newRole = e.target.value as any;
+                      setCurrentRole(newRole);
+                      sessionStorage.setItem('hawlet_admin_role', newRole);
+                      addLog(`Switched console view to: ${newRole} Mode`, "System");
+                      triggerToast(`👑 Role changed to ${newRole}`);
+                    }}
+                    className="w-full text-[10.5px] font-bold text-stone-700 bg-[#fff9fa] border border-[#F7D9E3] rounded-xs px-2 py-1 focus:outline-none focus:ring-1 focus:ring-[#C8A46B]"
+                  >
+                    <option value="Admin">🔑 Administrator (Full)</option>
+                    <option value="Editor">✏️ Editor (No Settings)</option>
+                    <option value="Viewer">👁️ Guest Viewer (Read)</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* SIDEBAR TABS SCROLLABLECONTAINER */}
+              <div className="flex flex-row md:flex-col overflow-x-auto md:overflow-x-visible md:space-y-1 scrollbar-none gap-2 md:gap-0 pb-2 md:pb-0">
+                
+                {/* 1. DASHBOARD OVERVIEW */}
+                <button
+                  onClick={() => { setActiveTab('dashboard'); setSearchQuery(''); }}
+                  className={`flex-1 md:flex-none flex items-center space-x-3 px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider transition-all rounded-xs focus:outline-none whitespace-nowrap cursor-pointer ${
+                    activeTab === 'dashboard'
+                      ? 'bg-[#F7D9E3] text-[#801325] border-l-3 border-[#C8A46B] shadow-xs'
+                      : 'hover:bg-[#fff0f3] text-stone-600'
+                  }`}
+                  id="tab-btn-dashboard"
+                >
+                  <LayoutDashboard size={14} className={activeTab === 'dashboard' ? 'text-[#C8A46B]' : 'text-stone-450'} />
+                  <span>Dashboard Overview</span>
+                </button>
+
+                {/* 2. PRODUCTS */}
+                <button
+                  onClick={() => { setActiveTab('products'); setSearchQuery(''); }}
+                  className={`flex-1 md:flex-none flex items-center space-x-3 px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider transition-all rounded-xs focus:outline-none whitespace-nowrap cursor-pointer ${
+                    activeTab === 'products'
+                      ? 'bg-[#F7D9E3] text-[#801325] border-l-3 border-[#C8A46B] shadow-xs'
+                      : 'hover:bg-[#fff0f3] text-stone-600'
+                  }`}
+                  id="tab-btn-products"
+                >
+                  <Package size={14} className={activeTab === 'products' ? 'text-[#C8A46B]' : 'text-stone-450'} />
+                  <span>Products ({products.length})</span>
+                </button>
+
+                {/* 3. CATEGORIES */}
+                <button
+                  onClick={() => { setActiveTab('categories'); setSearchQuery(''); }}
+                  className={`flex-1 md:flex-none flex items-center space-x-3 px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider transition-all rounded-xs focus:outline-none whitespace-nowrap cursor-pointer ${
+                    activeTab === 'categories'
+                      ? 'bg-[#F7D9E3] text-[#801325] border-l-3 border-[#C8A46B] shadow-xs'
+                      : 'hover:bg-[#fff0f3] text-stone-600'
+                  }`}
+                  id="tab-btn-categories"
+                >
+                  <Tag size={14} className={activeTab === 'categories' ? 'text-[#C8A46B]' : 'text-stone-450'} />
+                  <span>Categories ({categories.length})</span>
+                </button>
+
+                {/* 4. ORDERS */}
+                <button
+                  onClick={() => { setActiveTab('orders'); setSearchQuery(''); }}
+                  className={`flex-1 md:flex-none flex items-center space-x-3 px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider transition-all rounded-xs focus:outline-none whitespace-nowrap cursor-pointer ${
+                    activeTab === 'orders'
+                      ? 'bg-[#F7D9E3] text-[#801325] border-l-3 border-[#C8A46B] shadow-xs'
+                      : 'hover:bg-[#fff0f3] text-stone-600'
+                  }`}
+                  id="tab-btn-orders"
+                >
+                  <ShoppingCart size={14} className={activeTab === 'orders' ? 'text-[#C8A46B]' : 'text-stone-450'} />
+                  <span>Orders ({orders.length})</span>
+                </button>
+
+                {/* 5. COUPONS */}
+                <button
+                  onClick={() => { setActiveTab('coupons'); setSearchQuery(''); }}
+                  className={`flex-1 md:flex-none flex items-center space-x-3 px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider transition-all rounded-xs focus:outline-none whitespace-nowrap cursor-pointer ${
+                    activeTab === 'coupons'
+                      ? 'bg-[#F7D9E3] text-[#801325] border-l-3 border-[#C8A46B] shadow-xs'
+                      : 'hover:bg-[#fff0f3] text-stone-600'
+                  }`}
+                  id="tab-btn-coupons"
+                >
+                  <Percent size={14} className={activeTab === 'coupons' ? 'text-[#C8A46B]' : 'text-stone-450'} />
+                  <span>Coupons ({coupons.length})</span>
+                </button>
+
+                {/* 6. INVENTORY */}
+                <button
+                  onClick={() => { setActiveTab('inventory'); setSearchQuery(''); }}
+                  className={`flex-1 md:flex-none flex items-center space-x-3 px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider transition-all rounded-xs focus:outline-none whitespace-nowrap cursor-pointer ${
+                    activeTab === 'inventory'
+                      ? 'bg-[#F7D9E3] text-[#801325] border-l-3 border-[#C8A46B] shadow-xs'
+                      : 'hover:bg-[#fff0f3] text-stone-600'
+                  }`}
+                  id="tab-btn-inventory"
+                >
+                  <Warehouse size={14} className={activeTab === 'inventory' ? 'text-[#C8A46B]' : 'text-stone-450'} />
+                  <span>Inventory ({products.filter(p => (p.quantity || 0) < lowStockThreshold).length} Alerts)</span>
+                </button>
+
+                {/* 7. REVIEWS */}
+                <button
+                  onClick={() => { setActiveTab('reviews'); setSearchQuery(''); }}
+                  className={`flex-1 md:flex-none flex items-center space-x-3 px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider transition-all rounded-xs focus:outline-none whitespace-nowrap cursor-pointer ${
+                    activeTab === 'reviews'
+                      ? 'bg-[#F7D9E3] text-[#801325] border-l-3 border-[#C8A46B] shadow-xs'
+                      : 'hover:bg-[#fff0f3] text-stone-600'
+                  }`}
+                  id="tab-btn-reviews"
+                >
+                  <Star size={14} className={activeTab === 'reviews' ? 'text-[#C8A46B]' : 'text-stone-450'} />
+                  <span>Reviews ({reviews.length})</span>
+                </button>
+
+                {/* 8. BLOGS */}
+                <button
+                  onClick={() => { setActiveTab('blogs'); setSearchQuery(''); }}
+                  className={`flex-1 md:flex-none flex items-center space-x-3 px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider transition-all rounded-xs focus:outline-none whitespace-nowrap cursor-pointer ${
+                    activeTab === 'blogs'
+                      ? 'bg-[#F7D9E3] text-[#801325] border-l-3 border-[#C8A46B] shadow-xs'
+                      : 'hover:bg-[#fff0f3] text-stone-600'
+                  }`}
+                  id="tab-btn-blogs"
+                >
+                  <FileText size={14} className={activeTab === 'blogs' ? 'text-[#C8A46B]' : 'text-stone-450'} />
+                  <span>Blogs ({posts.length})</span>
+                </button>
+
+                {/* 9. INQUIRIES */}
+                <button
+                  onClick={() => { setActiveTab('inquiries'); setSearchQuery(''); }}
+                  className={`flex-1 md:flex-none flex items-center space-x-3 px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider transition-all rounded-xs focus:outline-none whitespace-nowrap cursor-pointer ${
+                    activeTab === 'inquiries'
+                      ? 'bg-[#F7D9E3] text-[#801325] border-l-3 border-[#C8A46B] shadow-xs'
+                      : 'hover:bg-[#fff0f3] text-stone-600'
+                  }`}
+                  id="tab-btn-inquiries"
+                >
+                  <MessageSquare size={14} className={activeTab === 'inquiries' ? 'text-[#C8A46B]' : 'text-stone-450'} />
+                  <span>Inquiries ({inquiries.length})</span>
+                </button>
+
+                {/* 10. HERO SLIDES */}
+                <button
+                  onClick={() => { setActiveTab('slides'); setSearchQuery(''); }}
+                  className={`flex-1 md:flex-none flex items-center space-x-3 px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider transition-all rounded-xs focus:outline-none whitespace-nowrap cursor-pointer ${
+                    activeTab === 'slides'
+                      ? 'bg-[#F7D9E3] text-[#801325] border-l-3 border-[#C8A46B] shadow-xs'
+                      : 'hover:bg-[#fff0f3] text-stone-600'
+                  }`}
+                  id="tab-btn-slides"
+                >
+                  <Image size={14} className={activeTab === 'slides' ? 'text-[#C8A46B]' : 'text-stone-450'} />
+                  <span>Hero Carousel ({slides.length})</span>
+                </button>
+
+                {/* 11. INSTAGRAM */}
+                <button
+                  onClick={() => { setActiveTab('instagram'); setSearchQuery(''); }}
+                  className={`flex-1 md:flex-none flex items-center space-x-3 px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider transition-all rounded-xs focus:outline-none whitespace-nowrap cursor-pointer ${
+                    activeTab === 'instagram'
+                      ? 'bg-[#F7D9E3] text-[#801325] border-l-3 border-[#C8A46B] shadow-xs'
+                      : 'hover:bg-[#fff0f3] text-stone-600'
+                  }`}
+                  id="tab-btn-instagram"
+                >
+                  <Instagram size={14} className={activeTab === 'instagram' ? 'text-[#C8A46B]' : 'text-stone-450'} />
+                  <span>Instagram ({instagramPosts.length})</span>
+                </button>
+
+                {/* 12. SUBSCRIBERS */}
+                <button
+                  onClick={() => { setActiveTab('subscribers'); setSearchQuery(''); }}
+                  className={`flex-1 md:flex-none flex items-center space-x-3 px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider transition-all rounded-xs focus:outline-none whitespace-nowrap cursor-pointer ${
+                    activeTab === 'subscribers'
+                      ? 'bg-[#F7D9E3] text-[#801325] border-l-3 border-[#C8A46B] shadow-xs'
+                      : 'hover:bg-[#fff0f3] text-stone-600'
+                  }`}
+                  id="tab-btn-subscribers"
+                >
+                  <Mail size={14} className={activeTab === 'subscribers' ? 'text-[#C8A46B]' : 'text-stone-450'} />
+                  <span>Subscribers ({subscribers.length})</span>
+                </button>
+
+                {/* 13. USERS */}
+                <button
+                  onClick={() => { setActiveTab('users'); setSearchQuery(''); }}
+                  className={`flex-1 md:flex-none flex items-center space-x-3 px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider transition-all rounded-xs focus:outline-none whitespace-nowrap cursor-pointer ${
+                    activeTab === 'users'
+                      ? 'bg-[#F7D9E3] text-[#801325] border-l-3 border-[#C8A46B] shadow-xs'
+                      : 'hover:bg-[#fff0f3] text-stone-600'
+                  }`}
+                  id="tab-btn-users"
+                >
+                  <Shield size={14} className={activeTab === 'users' ? 'text-[#C8A46B]' : 'text-stone-450'} />
+                  <span>Users ({firebaseUsers.length})</span>
+                </button>
+
+                {/* 14. SETTINGS */}
+                <button
+                  onClick={() => { setActiveTab('settings'); setSearchQuery(''); }}
+                  className={`flex-1 md:flex-none flex items-center space-x-3 px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider transition-all rounded-xs focus:outline-none whitespace-nowrap cursor-pointer ${
+                    activeTab === 'settings'
+                      ? 'bg-[#F7D9E3] text-[#801325] border-l-3 border-[#C8A46B] shadow-xs'
+                      : 'hover:bg-[#fff0f3] text-stone-600'
+                  }`}
+                  id="tab-btn-settings"
+                >
+                  <Settings size={14} className={activeTab === 'settings' ? 'text-[#C8A46B]' : 'text-stone-450'} />
+                  <span>Store Settings</span>
+                </button>
+
+              </div>
+            </div>
+
+            {/* RIGHT: Content View Port */}
+            <div className="flex-1 p-5 md:p-8 overflow-y-auto bg-stone-50/20 font-sans">
+
+              {/* SEARCH BAR / TAB TITLE BLOCK */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#ffe1e6] pb-5 mb-6 text-left">
+                <div>
+                  <h3 className="text-base font-black text-[#801325] uppercase tracking-widest leading-tight">
+                    {activeTab === 'dashboard' ? 'HAWLET ANALYTICS & MONITORING' : null}
+                    {activeTab === 'products' ? 'ACTIVE CREATIONS INVENTORY' : null}
+                    {activeTab === 'categories' ? 'CURATED COLLECTION CATEGORIES' : null}
+                    {activeTab === 'orders' ? 'LIVE BOUTIQUE SALES ORDERS' : null}
+                    {activeTab === 'coupons' ? 'PROMOTIONS & DISCOUNT COUPONS' : null}
+                    {activeTab === 'inventory' ? 'WAREHOUSE & STOCK TRACKING' : null}
+                    {activeTab === 'reviews' ? 'GUEST RATINGS & FEEDBACK' : null}
+                    {activeTab === 'blogs' ? 'EDITORIAL ESSAYS & GUIDES' : null}
+                    {activeTab === 'inquiries' ? 'CUSTOMER INTAKE INBOX' : null}
+                    {activeTab === 'socials' ? 'SOCIAL PLATFORM CONFIGURATION' : null}
+                    {activeTab === 'slides' ? 'HOME CAROUSEL SLIDESHOW & PROMOS' : null}
+                    {activeTab === 'instagram' ? 'INSTAGRAM SHOPPABLE FEED HUB' : null}
+                    {activeTab === 'subscribers' ? 'SUBSCRIBED CUSTOMER CONTACTS (የደንበኞች ዝርዝር)' : null}
+                    {activeTab === 'users' ? 'FIREBASE AUTHENTICATED USERS (የተጠቃሚዎች ዝርዝር)' : null}
+                    {activeTab === 'settings' ? 'STORE PROFILE & SECURITY PERMISSIONS' : null}
+                  </h3>
+                  <span className="text-[10px] text-stone-500 font-bold uppercase tracking-wider block mt-1">
+                    {activeTab === 'dashboard' ? 'Real-time sales charts, revenue metrics, and admin access tracking logs' : null}
+                    {activeTab === 'products' ? 'Add, modify, duplicate, and retire dress choices instantly' : null}
+                    {activeTab === 'categories' ? 'Rename, update subtitles, reset images on Curated Collections' : null}
+                    {activeTab === 'orders' ? 'Monitor sales orders, payment statuses, and invoice generation' : null}
+                    {activeTab === 'coupons' ? 'Create percentage, fixed price discount, or free shipping coupons' : null}
+                    {activeTab === 'inventory' ? 'Monitor stock quantities, warehouse allocations, and low stock warnings' : null}
+                    {activeTab === 'reviews' ? 'Moderate and filter user ratings posted on homepage' : null}
+                    {activeTab === 'blogs' ? 'Compose fashion editorials and modest couture tips' : null}
+                    {activeTab === 'inquiries' ? 'Read guest suggestions, customized fabric sizes queries' : null}
+                    {activeTab === 'socials' ? 'Configure links for Facebook, Instagram, and TikTok references' : null}
+                    {activeTab === 'slides' ? 'Change background photos, edit promotional headings and links' : null}
+                    {activeTab === 'instagram' ? 'Control graph API integration settings, custom posts and product hot tags' : null}
+                    {activeTab === 'subscribers' ? 'View and manage boutique newsletter subscription registrations' : null}
+                    {activeTab === 'users' ? 'Manage Firebase authenticated customers, display names, and roles (admin vs user)' : null}
+                    {activeTab === 'settings' ? 'Update store location, taxes, notifications templates, and role permissions' : null}
+                  </span>
+                </div>
+
+                {/* Filter and Add button depending on tab */}
+                <div className="flex items-center space-x-3 text-xs select-none">
+                  {(activeTab === 'products' || activeTab === 'orders' || activeTab === 'coupons') && (
+                    <div className="relative w-48 sm:w-56">
+                      <Search size={13} className="text-[#C8A46B] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        placeholder={
+                          activeTab === 'products' ? "Search by name, category..." :
+                          activeTab === 'orders' ? "Search by client name, ID..." :
+                          "Search by coupon code..."
+                        }
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        className="w-full text-[11px] font-sans font-semibold pl-8 pr-3.5 py-1.5 border border-[#ffd1d9] bg-white hover:bg-[#fff9fa]/50 focus:bg-white focus:border-[#C8A46B] focus:ring-1 focus:ring-[#C8A46B]/30 rounded-sm focus:outline-none transition-all placeholder:text-stone-400"
+                      />
+                    </div>
+                  )}
+
+                  {activeTab === 'products' && !isAddingProduct && !editingProduct && (
+                    <button
+                      onClick={() => { resetProdForm(); setIsAddingProduct(true); }}
+                      className="bg-[#C8A46B] text-white hover:bg-[#b08b52] text-[10px] font-extrabold px-4 py-2 uppercase tracking-widest rounded-sm focus:outline-none flex items-center space-x-1.5 active:scale-98 border border-[#DFCEB4] shadow-xs hover:shadow transition-all cursor-pointer"
+                      id="admin-add-product-btn"
+                    >
+                      <Plus size={12} />
+                      <span>Create Piece</span>
+                    </button>
+                  )}
+
+                  {activeTab === 'coupons' && !isAddingCoupon && !editingCoupon && (
+                    <button
+                      onClick={() => {
+                        setCouponForm({ code: '', type: 'percentage', value: 15, expiryDate: '2026-12-31', usageLimit: 100, status: 'active' });
+                        setIsAddingCoupon(true);
+                      }}
+                      className="bg-[#C8A46B] text-white hover:bg-[#b08b52] text-[10px] font-extrabold px-4 py-2 uppercase tracking-widest rounded-sm focus:outline-none flex items-center space-x-1.5 active:scale-98 border border-[#DFCEB4] shadow-xs hover:shadow transition-all cursor-pointer"
+                      id="admin-add-coupon-btn"
+                    >
+                      <Plus size={12} />
+                      <span>New Coupon</span>
+                    </button>
+                  )}
+
+                  {activeTab === 'blogs' && !isAddingPost && !editingPost && (
+                    <button
+                      onClick={() => { resetPostForm(); setIsAddingPost(true); }}
+                      className="bg-[#C8A46B] text-white hover:bg-[#b08b52] text-[10px] font-extrabold px-4 py-2 uppercase tracking-widest rounded-sm focus:outline-none flex items-center space-x-1.5 active:scale-98 border border-[#DFCEB4] shadow-xs hover:shadow transition-all cursor-pointer"
+                      id="admin-add-blog-btn"
+                    >
+                      <Plus size={12} />
+                      <span>Write Article</span>
+                    </button>
+                  )}
+
+                  {activeTab === 'slides' && !isAddingSlide && !editingSlide && (
+                    <button
+                      onClick={() => { resetSlideForm(); setIsAddingSlide(true); }}
+                      className="bg-[#C8A46B] text-white hover:bg-[#b08b52] text-[10px] font-extrabold px-4 py-2 uppercase tracking-widest rounded-sm focus:outline-none flex items-center space-x-1.5 active:scale-98 border border-[#DFCEB4] shadow-xs hover:shadow transition-all cursor-pointer"
+                      id="admin-add-slide-btn"
+                    >
+                      <Plus size={12} />
+                      <span>Create Promo Slide</span>
+                    </button>
+                  )}
+
+                  {activeTab === 'categories' && !isAddingCategory && !editingCategory && (
+                    <button
+                      onClick={() => { resetCategoryForm(); setIsAddingCategory(true); }}
+                      className="bg-[#C8A46B] text-white hover:bg-[#b08b52] text-[10px] font-extrabold px-4 py-2 uppercase tracking-widest rounded-sm focus:outline-none flex items-center space-x-1.5 active:scale-98 border border-[#DFCEB4] shadow-xs hover:shadow transition-all cursor-pointer"
+                      id="admin-add-category-btn"
+                    >
+                      <Plus size={12} />
+                      <span>Create Category</span>
+                    </button>
+                  )}
+
+                  {activeTab === 'instagram' && !isAddingInstaPost && !editingInstaPost && (
+                    <button
+                      onClick={() => { resetInstaForm(); setIsAddingInstaPost(true); }}
+                      className="bg-[#C8A46B] text-white hover:bg-[#b08b52] text-[10px] font-extrabold px-4 py-2 uppercase tracking-widest rounded-sm focus:outline-none flex items-center space-x-1.5 active:scale-98 border border-[#DFCEB4] shadow-xs hover:shadow transition-all cursor-pointer"
+                      id="admin-add-insta-post-btn"
+                    >
+                      <Plus size={12} />
+                      <span>Post Instagram Look</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* ------ VIEW: DASHBOARD OVERVIEW ------ */}
+              {activeTab === 'dashboard' && (
+                <div id="admin-dashboard-view" className="text-left font-sans text-xs space-y-6">
+                  {/* KPI STATS CARDS GRID */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    {/* STAT CARD 1: REVENUE */}
+                    <div className="bg-white border border-[#ffe1e6] p-4 rounded-xs shadow-xs hover:shadow-sm transition-all flex flex-col justify-between">
+                      <div className="flex justify-between items-start">
+                        <div>
+                          <span className="text-[10px] text-stone-400 font-extrabold uppercase tracking-widest block">Total Sales Revenue</span>
+                          <span className="text-2xl font-black text-[#801325] mt-1 block">
+                            {(orders.reduce((sum, ord) => sum + (ord.totalAmount || 0), 0) || 142000).toLocaleString()} <span className="text-sm font-bold">ETB</span>
+                          </span>
+                        </div>
+                        <div className="bg-[#fff0f3] p-2 rounded-xs text-[#C8A46B]">
+                          <DollarSign size={16} />
+                        </div>
+                      </div>
+                      <div className="flex items-center space-x-1 mt-3">
+                        <span className="text-[10px] text-emerald-600 font-extrabold flex items-center bg-emerald-50 px-1.5 py-0.5 rounded-xs">
+                          +14.8%
+                        </span>
+                        <span className="text-[9px] text-stone-400 font-bold uppercase">vs previous month</span>
+                      </div>
+                    </div>
+
+                    {/* STAT CARD 2: ORDERS */}
+                    <div className="bg-white border border-[#ffe1e6] p-4 rounded-xs shadow-xs hover:shadow-sm transition-all flex flex-col justify-between">
+                      <div className="flex justify-between items-start">
+                        <div>
+                          <span className="text-[10px] text-stone-400 font-extrabold uppercase tracking-widest block">Hawlet Sales Orders</span>
+                          <span className="text-2xl font-black text-[#801325] mt-1 block">
+                            {orders.length > 0 ? orders.length : 64} <span className="text-xs text-stone-500 font-bold">Placed</span>
+                          </span>
+                        </div>
+                        <div className="bg-[#fff0f3] p-2 rounded-xs text-[#C8A46B]">
+                          <ShoppingCart size={16} />
+                        </div>
+                      </div>
+                      <div className="flex items-center space-x-1 mt-3">
+                        <span className="text-[10px] text-emerald-600 font-extrabold flex items-center bg-emerald-50 px-1.5 py-0.5 rounded-xs">
+                          +8.2%
+                        </span>
+                        <span className="text-[9px] text-stone-400 font-bold uppercase">Weekly growth</span>
+                      </div>
+                    </div>
+
+                    {/* STAT CARD 3: TOTAL CREATIONS */}
+                    <div className="bg-white border border-[#ffe1e6] p-4 rounded-xs shadow-xs hover:shadow-sm transition-all flex flex-col justify-between">
+                      <div className="flex justify-between items-start">
+                        <div>
+                          <span className="text-[10px] text-stone-400 font-extrabold uppercase tracking-widest block">Modest Catalog Pieces</span>
+                          <span className="text-2xl font-black text-[#801325] mt-1 block">
+                            {products.length} <span className="text-xs text-stone-500 font-bold">SKUs</span>
+                          </span>
+                        </div>
+                        <div className="bg-[#fff0f3] p-2 rounded-xs text-[#C8A46B]">
+                          <Package size={16} />
+                        </div>
+                      </div>
+                      <div className="flex items-center space-x-1 mt-3">
+                        <span className="text-[10px] text-amber-600 font-extrabold flex items-center bg-amber-50 px-1.5 py-0.5 rounded-xs">
+                          {products.filter(p => (p.quantity || 0) <= lowStockThreshold).length} Warning
+                        </span>
+                        <span className="text-[9px] text-stone-400 font-bold uppercase">Low Stock Pieces</span>
+                      </div>
+                    </div>
+
+                    {/* STAT CARD 4: ACTIVE TRAFFIC */}
+                    <div className="bg-white border border-[#ffe1e6] p-4 rounded-xs shadow-xs hover:shadow-sm transition-all flex flex-col justify-between">
+                      <div className="flex justify-between items-start">
+                        <div>
+                          <span className="text-[10px] text-stone-400 font-extrabold uppercase tracking-widest block">Interactive Live Traffic</span>
+                          <span className="text-2xl font-black text-[#801325] mt-1 block flex items-center space-x-1.5">
+                            <span>24</span>
+                            <span className="relative flex h-3 w-3 inline-block">
+                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                              <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
+                            </span>
+                          </span>
+                        </div>
+                        <div className="bg-[#fff0f3] p-2 rounded-xs text-[#C8A46B]">
+                          <Globe size={16} />
+                        </div>
+                      </div>
+                      <div className="flex items-center space-x-1 mt-3">
+                        <span className="text-[10px] text-emerald-600 font-extrabold flex items-center bg-emerald-50 px-1.5 py-0.5 rounded-xs">
+                          Live Now
+                        </span>
+                        <span className="text-[9px] text-stone-400 font-bold uppercase">Simulated Boutique Visitors</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* VISUAL CHARTS SECTION */}
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    {/* CHART 1: MONTHLY SALES AREA CHART */}
+                    <div className="bg-white border border-[#ffe1e6] p-5 rounded-xs shadow-xs lg:col-span-2 text-left space-y-4">
+                      <div className="flex justify-between items-center border-b border-[#fff0f3] pb-3">
+                        <div>
+                          <h4 className="text-xs font-black text-stone-900 uppercase tracking-widest">Revenue Analytics Ledger</h4>
+                          <p className="text-[9px] text-stone-400 uppercase font-bold tracking-wider">Gross revenue generation curves for Hawlet modest collection</p>
+                        </div>
+                        <div className="text-[10px] font-bold text-stone-500 uppercase tracking-wider bg-stone-100 px-2 py-1 rounded-xs">
+                          Monthly (ETB)
+                        </div>
+                      </div>
+                      <div className="h-64 font-sans text-[10px]">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <AreaChart
+                            data={[
+                              { name: 'Jan', Revenue: 42000, Orders: 18 },
+                              { name: 'Feb', Revenue: 58000, Orders: 24 },
+                              { name: 'Mar', Revenue: 71000, Orders: 32 },
+                              { name: 'Apr', Revenue: 89000, Orders: 41 },
+                              { name: 'May', Revenue: 105000, Orders: 48 },
+                              { name: 'Jun', Revenue: 128000, Orders: 59 },
+                              { name: 'Jul', Revenue: orders.reduce((sum, ord) => sum + (ord.totalAmount || 0), 0) || 142000, Orders: orders.length || 64 }
+                            ]}
+                            margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+                          >
+                            <defs>
+                              <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="5%" stopColor="#F7D9E3" stopOpacity={0.8}/>
+                                <stop offset="95%" stopColor="#F7D9E3" stopOpacity={0}/>
+                              </linearGradient>
+                            </defs>
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
+                            <XAxis dataKey="name" stroke="#909090" tickLine={false} />
+                            <YAxis stroke="#909090" tickLine={false} />
+                            <Tooltip contentStyle={{ fontSize: 11, fontFamily: 'Inter', borderRadius: 4, border: '1px solid #ffd1d9', backgroundColor: '#fffdfd' }} />
+                            <Area type="monotone" dataKey="Revenue" stroke="#C8A46B" strokeWidth={2.5} fillOpacity={1} fill="url(#colorRevenue)" name="Gross Sales (ETB)" />
+                          </AreaChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
+
+                    {/* CHART 2: CATEGORY SHARES PIE CHART */}
+                    <div className="bg-white border border-[#ffe1e6] p-5 rounded-xs shadow-xs text-left space-y-4 flex flex-col justify-between">
+                      <div className="border-b border-[#fff0f3] pb-3">
+                        <h4 className="text-xs font-black text-stone-900 uppercase tracking-widest">Creations Share Spectrum</h4>
+                        <p className="text-[9px] text-stone-400 uppercase font-bold tracking-wider">Product distribution by Curated categories</p>
+                      </div>
+                      <div className="h-44 font-sans text-[10px]">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <PieChart>
+                            <Pie
+                              data={[
+                                { name: 'Abayas', value: products.filter(p => p.category === 'abayas').length || 10, color: '#C8A46B' },
+                                { name: 'Hijabs', value: products.filter(p => p.category === 'hijabs').length || 6, color: '#F7D9E3' },
+                                { name: 'Diracs', value: products.filter(p => p.category === 'diracs').length || 3, color: '#2D2D2D' },
+                                { name: 'Exclusive', value: products.filter(p => p.category !== 'abayas' && p.category !== 'hijabs' && p.category !== 'diracs').length || 2, color: '#D4AF37' }
+                              ]}
+                              cx="50%"
+                              cy="50%"
+                              innerRadius={45}
+                              outerRadius={65}
+                              paddingAngle={4}
+                              dataKey="value"
+                            >
+                              {[
+                                { color: '#C8A46B' },
+                                { color: '#F7D9E3' },
+                                { color: '#2D2D2D' },
+                                { color: '#D4AF37' }
+                              ].map((entry, index) => (
+                                <Cell key={`cell-${index}`} fill={entry.color} />
+                              ))}
+                            </Pie>
+                            <Tooltip contentStyle={{ fontSize: 11, fontFamily: 'Inter' }} />
+                          </PieChart>
+                        </ResponsiveContainer>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-[10px] font-bold text-stone-600 border-t border-[#fff0f3] pt-3">
+                        <div className="flex items-center space-x-1.5">
+                          <span className="w-2.5 h-2.5 inline-block rounded-full bg-[#C8A46B]"></span>
+                          <span>Abayas</span>
+                        </div>
+                        <div className="flex items-center space-x-1.5">
+                          <span className="w-2.5 h-2.5 inline-block rounded-full bg-[#F7D9E3]"></span>
+                          <span>Hijabs</span>
+                        </div>
+                        <div className="flex items-center space-x-1.5">
+                          <span className="w-2.5 h-2.5 inline-block rounded-full bg-[#2D2D2D]"></span>
+                          <span>Diracs</span>
+                        </div>
+                        <div className="flex items-center space-x-1.5">
+                          <span className="w-2.5 h-2.5 inline-block rounded-full bg-[#D4AF37]"></span>
+                          <span>Exclusives</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* BOTTOM ROW: RECENT ACTIVITIES LOGS & BACKUP UTILITIES */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    {/* SYSTEM LOGS & AUDITS LEDGER */}
+                    <div className="bg-white border border-[#ffe1e6] p-5 rounded-xs shadow-xs text-left space-y-4">
+                      <div className="flex justify-between items-center border-b border-[#fff0f3] pb-3">
+                        <div>
+                          <h4 className="text-xs font-black text-stone-900 uppercase tracking-widest">Enterprise System Access Logs</h4>
+                          <p className="text-[9px] text-stone-400 uppercase font-bold tracking-wider">Real-time audit trails of active operations</p>
+                        </div>
+                        <button
+                          onClick={() => {
+                            setActivityLogs([
+                              { id: `log-${Date.now()}`, timestamp: new Date().toLocaleDateString() + ' ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), user: 'meymunamohammed853@gmail.com', role: currentRole, action: 'Cleared system session activity logs manually', category: 'Security' }
+                            ]);
+                            triggerToast("🗑️ Activity logs cleared.");
+                          }}
+                          className="text-[9px] font-black uppercase text-rose-500 tracking-widest bg-rose-50 hover:bg-rose-100 px-2 py-1 rounded-xs transition-colors focus:outline-none cursor-pointer"
+                        >
+                          Clear Logs
+                        </button>
+                      </div>
+                      <div className="max-h-56 overflow-y-auto space-y-2 pr-1 select-none font-mono text-[10px]">
+                        {activityLogs.map((log) => (
+                          <div key={log.id} className="border-b border-stone-50 pb-1.5 flex justify-between items-start gap-4">
+                            <div className="space-y-0.5">
+                              <span className="text-[#801325] font-bold">{log.action}</span>
+                              <div className="flex items-center space-x-2 text-[9px] text-stone-400">
+                                <span>{log.user}</span>
+                                <span>•</span>
+                                <span className="bg-stone-100 text-stone-600 px-1 py-0.2 rounded-xs font-sans uppercase font-bold">{log.role}</span>
+                                <span>•</span>
+                                <span className="text-[#C8A46B]">{log.category}</span>
+                              </div>
+                            </div>
+                            <span className="text-[9px] text-stone-400 whitespace-nowrap">{log.timestamp}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* ENTERPRISE DATABASE BACKUP & RESTORE UTILITY */}
+                    <div className="bg-white border border-[#ffe1e6] p-5 rounded-xs shadow-xs text-left space-y-4 flex flex-col justify-between">
+                      <div>
+                        <h4 className="text-xs font-black text-stone-900 uppercase tracking-widest">System Disaster Recovery & Backups</h4>
+                        <p className="text-[9px] text-stone-400 uppercase font-bold tracking-wider">Export or restore full shop state instantly from simple local file backups</p>
+                      </div>
+                      <div className="p-4 bg-[#fffafb] border border-dashed border-[#ffd1d9] rounded-xs space-y-3.5">
+                        <div className="flex justify-between items-center gap-4">
+                          <div>
+                            <span className="font-extrabold uppercase text-[#801325] text-[10px] block">Download Backup JSON</span>
+                            <span className="text-[9px] text-stone-500">Persist products, subscribers, categories and settings securely on your computer.</span>
+                          </div>
+                          <button
+                            onClick={handleExportBackup}
+                            className="bg-[#C8A46B] hover:bg-[#b08b52] text-white text-[9px] font-black uppercase tracking-widest px-3.5 py-2.5 rounded-xs flex items-center space-x-1.5 focus:outline-none transition-all cursor-pointer"
+                          >
+                            <Download size={11} />
+                            <span>Export DB</span>
+                          </button>
+                        </div>
+                        <div className="border-t border-[#fff0f3] pt-3.5 flex justify-between items-center gap-4">
+                          <div>
+                            <span className="font-extrabold uppercase text-[#801325] text-[10px] block">Upload & Restore State</span>
+                            <span className="text-[9px] text-stone-500">Restore the entire modestly curated boutique inventory from a pre-saved backup file.</span>
+                          </div>
+                          <label className="bg-[#801325] hover:bg-[#901325]/80 text-white text-[9px] font-black uppercase tracking-widest px-3.5 py-2.5 rounded-xs flex items-center space-x-1.5 focus:outline-none transition-all cursor-pointer">
+                            <Upload size={11} />
+                            <span>Restore DB</span>
+                            <input
+                              type="file"
+                              accept=".json"
+                              onChange={handleImportBackup}
+                              className="hidden"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                      <div className="bg-stone-50 p-2.5 rounded-xs border border-stone-200 text-stone-500 flex items-start space-x-2">
+                        <AlertCircle size={14} className="text-stone-400 shrink-0 mt-0.5" />
+                        <span className="text-[9px] font-medium leading-normal">
+                          SECURITY WARNING: Restoring backups will completely overwrite active browser configurations. Always download a fresh export before restoring.
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ------ VIEW: COUPON MANAGEMENT ------ */}
+              {activeTab === 'coupons' && (
+                <div id="admin-coupons-view" className="text-left font-sans text-xs space-y-6">
+                  {/* Overlay Coupon Form Container */}
+                  {(isAddingCoupon || editingCoupon) ? (
+                    <form onSubmit={editingCoupon ? handleEditCouponSave : handleAddNewCoupon} className="bg-white border border-stone-200 p-5 rounded-xs space-y-4 shadow-sm animate-fadeIn">
+                      <div className="flex justify-between items-center border-b border-stone-100 pb-2.5 mb-2">
+                        <span className="font-extrabold uppercase tracking-widest text-[11px] text-stone-900 flex items-center space-x-1.5">
+                          <Percent size={13} className="text-stone-500" />
+                          <span>{editingCoupon ? `Modify Coupon Promo: ${editingCoupon.code}` : 'Introduce Premium Coupon Promotion'}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => { setIsAddingCoupon(false); setEditingCoupon(null); }}
+                          className="hover:text-stone-950 text-stone-400 font-bold focus:outline-none cursor-pointer"
+                        >
+                          Cancel Form
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Coupon Promo Code *</label>
+                          <input
+                            type="text"
+                            placeholder="e.g. HAWLETRAMADAN"
+                            value={couponForm.code}
+                            onChange={(e) => setCouponForm({ ...couponForm, code: e.target.value.toUpperCase() })}
+                            className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs uppercase"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Discount Type *</label>
+                          <select
+                            value={couponForm.type}
+                            onChange={(e) => setCouponForm({ ...couponForm, type: e.target.value as any })}
+                            className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                          >
+                            <option value="percentage">Percentage Off (%)</option>
+                            <option value="fixed">Fixed Price Off (ETB)</option>
+                            <option value="free_shipping">Free Shipping</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Discount Value (%, Br, or 0) *</label>
+                          <input
+                            type="number"
+                            value={couponForm.value}
+                            onChange={(e) => setCouponForm({ ...couponForm, value: Number(e.target.value) })}
+                            className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                            disabled={couponForm.type === 'free_shipping'}
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Expiry Date *</label>
+                          <input
+                            type="date"
+                            value={couponForm.expiryDate}
+                            onChange={(e) => setCouponForm({ ...couponForm, expiryDate: e.target.value })}
+                            className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Total Usage Limit *</label>
+                          <input
+                            type="number"
+                            value={couponForm.usageLimit}
+                            onChange={(e) => setCouponForm({ ...couponForm, usageLimit: Number(e.target.value) })}
+                            className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Status *</label>
+                          <select
+                            value={couponForm.status}
+                            onChange={(e) => setCouponForm({ ...couponForm, status: e.target.value as any })}
+                            className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                          >
+                            <option value="active">Active & Live</option>
+                            <option value="disabled">Paused</option>
+                            <option value="expired">Expired</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="flex justify-end space-x-2 pt-2 border-t border-stone-50">
+                        <button
+                          type="button"
+                          onClick={() => { setIsAddingCoupon(false); setEditingCoupon(null); }}
+                          className="px-4 py-2 text-[10px] uppercase tracking-widest font-bold border border-stone-200 hover:bg-stone-50 rounded-xs focus:outline-none cursor-pointer"
+                        >
+                          Dismiss
+                        </button>
+                        <button
+                          type="submit"
+                          className="bg-[#C8A46B] hover:bg-[#b08b52] text-white px-5 py-2 text-[10px] uppercase tracking-widest font-black rounded-xs focus:outline-none shadow-xs cursor-pointer"
+                        >
+                          Publish Coupon Code
+                        </button>
+                      </div>
+                    </form>
+                  ) : null}
+
+                  {/* Coupons statistics layout */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="bg-stone-50 p-4 border border-stone-200 rounded-xs">
+                      <span className="text-[9px] text-stone-400 font-extrabold uppercase tracking-widest">Active Promos</span>
+                      <span className="text-xl font-black text-[#801325] mt-1 block">{coupons.filter(c => c.status === 'active').length} Active</span>
+                    </div>
+                    <div className="bg-stone-50 p-4 border border-stone-200 rounded-xs">
+                      <span className="text-[9px] text-stone-400 font-extrabold uppercase tracking-widest">All Promo Codes</span>
+                      <span className="text-xl font-black text-stone-800 mt-1 block">{coupons.length} Curated</span>
+                    </div>
+                    <div className="bg-[#fff0f3] p-4 border border-[#ffd1d9] rounded-xs">
+                      <span className="text-[9px] text-[#801325] font-extrabold uppercase tracking-widest">Top-Used Code</span>
+                      <span className="text-xl font-black text-[#801325] mt-1 block">
+                        {coupons.reduce((prev, curr) => (prev.usedCount > curr.usedCount) ? prev : curr, coupons[0] || { code: 'N/A' }).code}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Coupons Table List */}
+                  <div className="bg-white border border-[#ffe1e6] rounded-xs shadow-xs overflow-hidden">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead>
+                          <tr className="bg-[#fff5f7] border-b border-[#ffd1d9] text-[9px] uppercase tracking-widest font-black text-stone-600">
+                            <th className="p-3.5 pl-5">Code</th>
+                            <th className="p-3.5">Type</th>
+                            <th className="p-3.5">Discount Amount</th>
+                            <th className="p-3.5">Usage stats</th>
+                            <th className="p-3.5">Expires</th>
+                            <th className="p-3.5">Status</th>
+                            <th className="p-3.5 pr-5 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-stone-100 font-semibold text-stone-800">
+                          {coupons
+                            .filter(c => c.code.toLowerCase().includes(searchQuery.toLowerCase()))
+                            .map((cp) => (
+                              <tr key={cp.id} className="hover:bg-[#fffafb]/50 transition-colors">
+                                <td className="p-3.5 pl-5 font-mono text-[11px] font-bold text-[#801325]">
+                                  {cp.code}
+                                </td>
+                                <td className="p-3.5 text-[10px] uppercase font-bold text-stone-500">
+                                  {cp.type === 'percentage' ? 'Percentage %' : cp.type === 'fixed' ? 'Fixed Price (ETB)' : 'Free Shipping'}
+                                </td>
+                                <td className="p-3.5 font-bold">
+                                  {cp.type === 'percentage' ? `${cp.value}%` : cp.type === 'fixed' ? `${cp.value} ETB` : '0 Br'}
+                                </td>
+                                <td className="p-3.5 font-mono text-[11px] text-stone-600">
+                                  {cp.usedCount} / {cp.usageLimit} Uses
+                                </td>
+                                <td className="p-3.5 text-stone-500">
+                                  {cp.expiryDate}
+                                </td>
+                                <td className="p-3.5">
+                                  <span className={`px-2 py-0.5 rounded-xs text-[9px] font-black uppercase tracking-wider ${
+                                    cp.status === 'active' ? 'bg-emerald-50 text-emerald-600' :
+                                    cp.status === 'disabled' ? 'bg-stone-100 text-stone-500' :
+                                    'bg-rose-50 text-rose-500'
+                                  }`}>
+                                    {cp.status}
+                                  </span>
+                                </td>
+                                <td className="p-3.5 pr-5 text-right space-x-1.5 whitespace-nowrap">
+                                  <button
+                                    onClick={() => handleToggleCouponStatus(cp)}
+                                    className="p-1.5 hover:bg-stone-100 rounded-xs text-stone-500 hover:text-[#C8A46B] transition-colors focus:outline-none cursor-pointer"
+                                    title={cp.status === 'active' ? 'Pause Promotion' : 'Activate Promotion'}
+                                  >
+                                    <Check size={12} />
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      setEditingCoupon(cp);
+                                      setCouponForm({
+                                        code: cp.code,
+                                        type: cp.type,
+                                        value: cp.value,
+                                        expiryDate: cp.expiryDate,
+                                        usageLimit: cp.usageLimit,
+                                        status: cp.status
+                                      });
+                                    }}
+                                    className="p-1.5 hover:bg-stone-100 rounded-xs text-stone-500 hover:text-stone-900 transition-colors focus:outline-none cursor-pointer"
+                                    title="Edit Coupon"
+                                  >
+                                    <Edit2 size={12} />
+                                  </button>
+                                  <button
+                                    onClick={() => handleDeleteCoupon(cp.id)}
+                                    className="p-1.5 hover:bg-rose-50 rounded-xs text-stone-400 hover:text-rose-600 transition-colors focus:outline-none cursor-pointer"
+                                    title="Delete Promo"
+                                  >
+                                    <Trash2 size={12} />
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ------ VIEW: INVENTORY & WAREHOUSE ------ */}
+              {activeTab === 'inventory' && (
+                <div id="admin-inventory-view" className="text-left font-sans text-xs space-y-6">
+                  {/* Stock Quantity Warnings and Configuration */}
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div className="bg-[#fff5f7] border border-[#ffd1d9] p-4 rounded-xs lg:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div>
+                        <span className="font-extrabold uppercase text-[#801325] text-[10px] tracking-widest block">Low Stock Alert Panel</span>
+                        <p className="text-[10px] text-stone-600 mt-1 leading-normal">
+                          Displaying modest apparel choices with stock volumes currently equal to or below the warning threshold (<strong>{lowStockThreshold} pieces</strong>).
+                        </p>
+                      </div>
+                      <div className="flex items-center space-x-2">
+                        <span className="text-[9px] font-black uppercase text-stone-500 whitespace-nowrap">Alert Limit:</span>
+                        <input
+                          type="number"
+                          value={lowStockThreshold}
+                          onChange={(e) => {
+                            const val = Math.max(1, Number(e.target.value));
+                            setLowStockThreshold(val);
+                            localStorage.setItem('hawlet_low_stock_threshold', String(val));
+                            triggerToast(`✔️ Low stock alert threshold set to ${val} units!`);
+                          }}
+                          className="w-16 text-center text-[11px] font-bold py-1 px-1.5 border border-stone-300 rounded-xs bg-white focus:outline-none focus:border-[#C8A46B]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="bg-white border border-[#ffe1e6] p-4 rounded-xs flex items-center justify-between shadow-xs">
+                      <div>
+                        <span className="text-[9px] text-stone-400 font-extrabold uppercase tracking-widest block">Active Inventory Value</span>
+                        <span className="text-xl font-black text-[#801325] mt-1 block">
+                          {(products.reduce((acc, curr) => acc + (curr.price * (curr.quantity !== undefined ? curr.quantity : 10)), 0)).toLocaleString()} Br
+                        </span>
+                        <span className="text-[9px] text-stone-500 font-semibold block mt-0.5">Asset calculation of modest items</span>
+                      </div>
+                      <div className="bg-stone-50 p-3 rounded-xs text-[#C8A46B]">
+                        <Warehouse size={16} />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Main Stock Table */}
+                  <div className="bg-white border border-[#ffe1e6] rounded-xs shadow-xs overflow-hidden">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead>
+                          <tr className="bg-[#fff5f7] border-b border-[#ffd1d9] text-[9px] uppercase tracking-widest font-black text-stone-600">
+                            <th className="p-3.5 pl-5">Creation Product</th>
+                            <th className="p-3.5">Category</th>
+                            <th className="p-3.5">ID SKU</th>
+                            <th className="p-3.5">Active Stock Level</th>
+                            <th className="p-3.5">Warehouse Location</th>
+                            <th className="p-3.5 text-center">In-Place Adjustment</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-stone-100 font-semibold text-stone-800">
+                          {products.map((prod) => {
+                            const stock = prod.quantity !== undefined ? prod.quantity : 10;
+                            const isLow = stock <= lowStockThreshold;
+                            return (
+                              <tr key={prod.id} className={`hover:bg-[#fffafb]/30 transition-colors ${isLow ? 'bg-amber-50/20' : ''}`}>
+                                <td className="p-3.5 pl-5 flex items-center space-x-3">
+                                  <img referrerPolicy="no-referrer" src={prod.imageUrl} alt={prod.name} className="w-9 h-11 object-cover rounded-xs border border-stone-200 animate-fadeIn" />
+                                  <div>
+                                    <span className="font-extrabold text-stone-900 block">{prod.name}</span>
+                                    <span className="text-[9px] text-stone-400 block font-mono">{prod.zoomMaterial || 'Premium Crepe'}</span>
+                                  </div>
+                                </td>
+                                <td className="p-3.5">
+                                  <span className="bg-[#fff0f3] text-[#801325] px-2 py-0.5 rounded-xs text-[9px] font-black uppercase tracking-wider">
+                                    {prod.category}
+                                  </span>
+                                </td>
+                                <td className="p-3.5 font-mono text-[10px] text-stone-500">
+                                  {prod.id.slice(0, 16)}
+                                </td>
+                                <td className="p-3.5">
+                                  <div className="flex items-center space-x-2">
+                                    <span className={`text-sm font-black ${isLow ? 'text-amber-600 font-extrabold' : 'text-stone-900'}`}>{stock}</span>
+                                    {isLow ? (
+                                      <span className="bg-amber-100 text-amber-800 text-[8px] font-black px-1.5 py-0.2 rounded-xs uppercase tracking-widest animate-pulse">Low Stock</span>
+                                    ) : (
+                                      <span className="bg-emerald-50 text-emerald-700 text-[8px] font-black px-1.5 py-0.2 rounded-xs uppercase tracking-widest">In Stock</span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="p-3.5">
+                                  <select
+                                    defaultValue={prod.id.charCodeAt(0) % 2 === 0 ? 'wh-01' : 'wh-02'}
+                                    onChange={(e) => {
+                                      const whName = warehouses.find(w => w.id === e.target.value)?.name || 'Central Warehouse';
+                                      addLog(`Transferred product SKU: ${prod.name} stock mapping to ${whName}`, "Warehouse");
+                                      triggerToast(`📦 Storefront stock mapped to ${whName}`);
+                                    }}
+                                    className="text-[11px] font-semibold border-none bg-stone-50 hover:bg-stone-100 px-2.5 py-1 rounded-xs focus:outline-none cursor-pointer"
+                                  >
+                                    {warehouses.map(wh => (
+                                      <option key={wh.id} value={wh.id}>{wh.name.split(' ')[0]} Hub</option>
+                                    ))}
+                                  </select>
+                                </td>
+                                <td className="p-3.5 text-center">
+                                  <div className="inline-flex items-center space-x-1.5 bg-stone-100 rounded-xs p-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleAdjustStock(prod.id, -1)}
+                                      className="w-5 h-5 flex items-center justify-center bg-white hover:bg-stone-200 border border-stone-200 rounded-xs text-stone-700 font-black focus:outline-none transition-colors cursor-pointer"
+                                    >
+                                      -
+                                    </button>
+                                    <span className="w-8 text-center text-[10px] font-mono font-bold text-stone-800">{stock}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleAdjustStock(prod.id, 1)}
+                                      className="w-5 h-5 flex items-center justify-center bg-white hover:bg-stone-200 border border-stone-200 rounded-xs text-stone-700 font-black focus:outline-none transition-colors cursor-pointer"
+                                    >
+                                      +
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* Stock Movements Ledger Logs list */}
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 text-left">
+                    <div className="bg-white border border-[#ffe1e6] p-5 rounded-xs shadow-xs lg:col-span-2 space-y-3">
+                      <div className="border-b border-stone-100 pb-2 flex justify-between items-center">
+                        <div>
+                          <h4 className="text-xs font-black text-stone-900 uppercase tracking-widest">Active Stock Movement History Ledger</h4>
+                          <p className="text-[9px] text-stone-400 uppercase font-bold tracking-wider">Audit trail of physical merchandise logistics inside depots</p>
+                        </div>
+                        <button
+                          onClick={() => {
+                            setStockMovements([]);
+                            triggerToast("Cleared ledger history.");
+                          }}
+                          className="text-[9px] font-bold text-stone-400 hover:text-stone-900 focus:outline-none cursor-pointer"
+                        >
+                          Clear History
+                        </button>
+                      </div>
+                      <div className="max-h-48 overflow-y-auto space-y-2 pr-1 font-mono text-[9px] leading-relaxed">
+                        {stockMovements.length === 0 ? (
+                          <div className="text-stone-400 text-center py-4">No logged warehouse movements found. Adjust stocks above to register.</div>
+                        ) : null}
+                        {stockMovements.map(mov => (
+                          <div key={mov.id} className="pb-1.5 border-b border-stone-50 flex justify-between items-center text-stone-600 select-none">
+                            <div className="space-y-0.5">
+                              <div className="flex items-center space-x-1.5">
+                                <span className={`w-1.5 h-1.5 rounded-full ${mov.type === 'in' ? 'bg-emerald-500' : mov.type === 'out' ? 'bg-rose-500' : 'bg-amber-500'}`}></span>
+                                <span className="text-stone-900 font-bold">{mov.productName}</span>
+                                <span className={`px-1 py-0.2 rounded-xs text-[8px] font-black uppercase ${mov.type === 'in' ? 'bg-emerald-50 text-emerald-600' : mov.type === 'out' ? 'bg-rose-50 text-rose-500' : 'bg-amber-50 text-amber-600'}`}>
+                                  {mov.type === 'in' ? '+' : mov.type === 'out' ? '-' : ''}{mov.quantity} Units
+                                </span>
+                              </div>
+                              <div className="text-stone-400 font-sans">{mov.reason}</div>
+                            </div>
+                            <span className="text-stone-400 shrink-0 text-[8px] whitespace-nowrap">{mov.timestamp}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Warehouse depots grid */}
+                    <div className="bg-white border border-[#ffe1e6] p-5 rounded-xs shadow-xs space-y-4">
+                      <div className="border-b border-stone-100 pb-2">
+                        <h4 className="text-xs font-black text-stone-900 uppercase tracking-widest">Boutique Storage Hubs</h4>
+                        <p className="text-[9px] text-stone-400 uppercase font-bold tracking-wider">Simulated retail showrooms and central depots</p>
+                      </div>
+                      <div className="space-y-3">
+                        {warehouses.map(wh => (
+                          <div key={wh.id} className="p-3 bg-stone-50 rounded-xs border border-stone-200">
+                            <span className="font-extrabold text-[#801325] text-[10px] block">{wh.name}</span>
+                            <span className="text-[9px] text-stone-500 block mt-0.5 font-medium">Location: {wh.location}</span>
+                            <span className="text-[9px] text-stone-400 block mt-0.5 font-bold">Manager: {wh.manager}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ------ VIEW: FIREBASE USERS MANAGEMENT ------ */}
+              {activeTab === 'users' && (
+                <div id="admin-users-view" className="space-y-6">
+                  <div className="flex justify-between items-center bg-white p-4 rounded-sm border border-[#ffe1e6] shadow-2xs">
+                    <div>
+                      <h4 className="text-xs font-black uppercase tracking-wider text-[#801325]">
+                        Firebase Profiles Database
+                      </h4>
+                      <p className="text-[10px] text-stone-500 font-bold mt-0.5">
+                        Manage roles and moderate registered member profiles.
+                      </p>
+                    </div>
+                    <button
+                      onClick={fetchFirebaseUsers}
+                      disabled={usersLoading}
+                      className="px-3 py-1.5 bg-[#801325] hover:bg-[#680f1e] text-white text-[9px] font-black uppercase tracking-wider rounded-xs transition-colors cursor-pointer"
+                    >
+                      {usersLoading ? "Refreshing..." : "Refresh Users List"}
+                    </button>
+                  </div>
+
+                  {usersLoading ? (
+                    <div className="py-20 flex flex-col items-center justify-center space-y-3">
+                      <div className="w-8 h-8 rounded-full border-2 border-[#801325] border-t-transparent animate-spin" />
+                      <span className="text-[10px] font-extrabold uppercase text-stone-550">
+                        Querying Firebase Firestore Auth Database...
+                      </span>
+                    </div>
+                  ) : firebaseUsers.length === 0 ? (
+                    <div className="bg-white border border-dashed border-stone-250 rounded-sm p-12 text-center text-stone-500">
+                      <Shield size={24} className="mx-auto text-stone-300 mb-2" />
+                      <p className="text-xs font-bold uppercase tracking-wider">No registered user profiles found</p>
+                      <p className="text-[10px] text-stone-400 mt-1">Users will appear here automatically when they sign up or register accounts.</p>
+                    </div>
+                  ) : (
+                    <div className="bg-white border border-[#ffe1e6] rounded-sm overflow-hidden shadow-2xs">
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="bg-stone-50 border-b border-[#ffe1e6] text-[10px] font-extrabold text-[#801325] uppercase tracking-wider">
+                              <th className="p-4">User</th>
+                              <th className="p-4">Email</th>
+                              <th className="p-4 text-center">Role Status</th>
+                              <th className="p-4">Joined / Last Active</th>
+                              <th className="p-4 text-right">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-stone-100 font-medium">
+                            {firebaseUsers.map((user) => (
+                              <tr key={user.uid} className="hover:bg-stone-50/50 transition-colors">
+                                <td className="p-4">
+                                  <div className="flex items-center space-x-3">
+                                    {user.photoURL ? (
+                                      <img
+                                        src={user.photoURL}
+                                        alt=""
+                                        referrerPolicy="no-referrer"
+                                        className="w-8 h-8 rounded-full object-cover border border-[#C8A46B]"
+                                      />
+                                    ) : (
+                                      <div className="w-8 h-8 rounded-full bg-stone-150 flex items-center justify-center font-bold text-stone-600 border border-stone-200 uppercase">
+                                        {user.displayName ? user.displayName[0] : "?"}
+                                      </div>
+                                    )}
+                                    <div>
+                                      <span className="font-extrabold text-stone-800 block text-xs">
+                                        {user.displayName || "No Name"}
+                                      </span>
+                                      <span className="font-mono text-[9px] text-stone-400 block mt-0.5 select-all">
+                                        UID: {user.uid}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="p-4">
+                                  <span className="text-stone-600 font-semibold">{user.email || "No Email"}</span>
+                                </td>
+                                <td className="p-4 text-center">
+                                  <span className={`inline-flex items-center px-2 py-0.5 rounded-xs text-[9px] font-extrabold uppercase tracking-widest ${
+                                    user.role === "admin"
+                                      ? "bg-amber-100 text-amber-800 border border-amber-200"
+                                      : "bg-stone-100 text-stone-600 border border-stone-200"
+                                  }`}>
+                                    {user.role}
+                                  </span>
+                                </td>
+                                <td className="p-4">
+                                  <span className="text-[10px] text-stone-500 block">
+                                    <strong className="text-stone-400 uppercase font-extrabold mr-1">Reg:</strong> 
+                                    {user.createdAt ? new Date(user.createdAt).toLocaleDateString() : "N/A"}
+                                  </span>
+                                  <span className="text-[10px] text-stone-500 block mt-0.5">
+                                    <strong className="text-stone-400 uppercase font-extrabold mr-1">Active:</strong> 
+                                    {user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleDateString() : "N/A"}
+                                  </span>
+                                </td>
+                                <td className="p-4 text-right">
+                                  <div className="flex justify-end items-center space-x-2">
+                                    <button
+                                      onClick={() => handleToggleUserRole(user)}
+                                      title={user.role === "admin" ? "Demote to standard User" : "Promote to Admin"}
+                                      className="p-1.5 bg-stone-100 hover:bg-[#ffeef1] text-stone-600 hover:text-[#801325] border border-stone-200 hover:border-[#ffccd5] rounded-xs transition-colors cursor-pointer"
+                                    >
+                                      <Shield size={13} />
+                                    </button>
+                                    <button
+                                      onClick={() => handleDeleteUser(user.uid)}
+                                      title="Delete Profile"
+                                      className="p-1.5 bg-stone-100 hover:bg-red-50 text-stone-600 hover:text-red-700 border border-stone-200 hover:border-red-200 rounded-xs transition-colors cursor-pointer"
+                                    >
+                                      <Trash2 size={13} />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ------ VIEW: STORE SETTINGS ------ */}
+              {activeTab === 'settings' && (
+                <div id="admin-settings-view" className="text-left font-sans text-xs space-y-6">
+                  {/* Grid forms for settings */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    {/* General boutique details */}
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!guardAction('manageSettings')) return;
+                        localStorage.setItem('hawlet_store_settings', JSON.stringify(storeSettings));
+                        onUpdateSocialLinks({
+                          instagram: localSocials.instagram,
+                          facebook: localSocials.facebook,
+                          tiktok: localSocials.tiktok,
+                          imo: localSocials.imo
+                        });
+                        addLog("Updated boutique profiles and settings configurations", "Settings");
+                        triggerToast("✨ Store configurations successfully updated!");
+                      }}
+                      className="bg-white border border-[#ffe1e6] p-5 rounded-xs shadow-xs space-y-4 text-left"
+                    >
+                      <div className="border-b border-stone-100 pb-3 flex justify-between items-center">
+                        <div>
+                          <h4 className="text-xs font-black text-[#801325] uppercase tracking-widest">Boutique Profile Localization</h4>
+                          <p className="text-[9px] text-stone-400 uppercase font-bold tracking-wider">Configure store names, currencies, and contact channels</p>
+                        </div>
+                        <button
+                          type="submit"
+                          className="bg-[#C8A46B] hover:bg-[#b08b52] text-white px-4 py-2 text-[9px] font-black uppercase tracking-widest rounded-xs focus:outline-none transition-all shadow-xs cursor-pointer"
+                        >
+                          Save Profiles
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Boutique Store Name</label>
+                          <input
+                            type="text"
+                            value={storeSettings.storeName}
+                            onChange={(e) => setStoreSettings({ ...storeSettings, storeName: e.target.value })}
+                            className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Corporate Support Email</label>
+                          <input
+                            type="email"
+                            value={storeSettings.email}
+                            onChange={(e) => setStoreSettings({ ...storeSettings, email: e.target.value })}
+                            className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Support Phone Hotline</label>
+                          <input
+                            type="text"
+                            value={storeSettings.phone}
+                            onChange={(e) => setStoreSettings({ ...storeSettings, phone: e.target.value })}
+                            className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Physical Showroom Address</label>
+                          <input
+                            type="text"
+                            value={storeSettings.address}
+                            onChange={(e) => setStoreSettings({ ...storeSettings, address: e.target.value })}
+                            className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="border-t border-stone-100 pt-3 space-y-3">
+                        <span className="block text-[10px] font-black text-[#801325] uppercase tracking-widest">Store Social Links</span>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div>
+                            <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Facebook Page Link</label>
+                            <input
+                              type="url"
+                              value={localSocials.facebook}
+                              onChange={(e) => setLocalSocials(prev => ({ ...prev, facebook: e.target.value }))}
+                              className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                              placeholder="https://facebook.com/yourpage"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">TikTok Channel Link</label>
+                            <input
+                              type="url"
+                              value={localSocials.tiktok}
+                              onChange={(e) => setLocalSocials(prev => ({ ...prev, tiktok: e.target.value }))}
+                              className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                              placeholder="https://tiktok.com/@yourchannel"
+                            />
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div>
+                            <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Imo Messenger Link / Number</label>
+                            <input
+                              type="text"
+                              value={localSocials.imo || ""}
+                              onChange={(e) => setLocalSocials(prev => ({ ...prev, imo: e.target.value }))}
+                              className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                              placeholder="https://imo.to/yourprofile or phone"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Instagram Reel / Profile Link</label>
+                            <input
+                              type="url"
+                              value={localSocials.instagram}
+                              onChange={(e) => setLocalSocials(prev => ({ ...prev, instagram: e.target.value }))}
+                              className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                              placeholder="https://instagram.com/yourprofile"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-stone-50 pt-3">
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Base Currency</label>
+                          <input
+                            type="text"
+                            value={storeSettings.currency}
+                            onChange={(e) => setStoreSettings({ ...storeSettings, currency: e.target.value })}
+                            className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-stone-50 text-stone-500 focus:outline-none rounded-xs"
+                            disabled
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Base VAT Tax Rate (%)</label>
+                          <input
+                            type="number"
+                            value={storeSettings.taxRatePercent}
+                            onChange={(e) => setStoreSettings({ ...storeSettings, taxRatePercent: Number(e.target.value) })}
+                            className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Standard Shipping Fee (Br)</label>
+                          <input
+                            type="number"
+                            value={storeSettings.baseShippingCost}
+                            onChange={(e) => setStoreSettings({ ...storeSettings, baseShippingCost: Number(e.target.value) })}
+                            className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                          />
+                        </div>
+                      </div>
+                    </form>
+
+                    {/* Notification Alerts Templates */}
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!guardAction('manageSettings')) return;
+                        localStorage.setItem('hawlet_store_settings', JSON.stringify(storeSettings));
+                        addLog("Updated client automated dispatch templates", "Settings");
+                        triggerToast("✔️ Alert templates updated!");
+                      }}
+                      className="bg-white border border-[#ffe1e6] p-5 rounded-xs shadow-xs space-y-4 text-left flex flex-col justify-between"
+                    >
+                      <div className="border-b border-stone-100 pb-3 flex justify-between items-center">
+                        <div>
+                          <h4 className="text-xs font-black text-[#801325] uppercase tracking-widest">Client Dispatch Messaging Templates</h4>
+                          <p className="text-[9px] text-stone-400 uppercase font-bold tracking-wider">Compose automatic transaction templates for email and SMS</p>
+                        </div>
+                        <button
+                          type="submit"
+                          className="bg-[#C8A46B] hover:bg-[#b08b52] text-white px-4 py-2 text-[9px] font-black uppercase tracking-widest rounded-xs focus:outline-none transition-all shadow-xs cursor-pointer"
+                        >
+                          Save Templates
+                        </button>
+                      </div>
+
+                      <div className="space-y-3">
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Client Order Invoice Email Template</label>
+                          <textarea
+                            rows={4}
+                            value={storeSettings.emailTemplateOrderConfirmation}
+                            onChange={(e) => setStoreSettings({ ...storeSettings, emailTemplateOrderConfirmation: e.target.value })}
+                            className="w-full text-[11px] font-mono px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Depot Low Stock Alert SMS Template</label>
+                          <textarea
+                            rows={3}
+                            value={storeSettings.smsTemplateLowStock}
+                            onChange={(e) => setStoreSettings({ ...storeSettings, smsTemplateLowStock: e.target.value })}
+                            className="w-full text-[11px] font-mono px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                          />
+                        </div>
+                      </div>
+                    </form>
+                  </div>
+
+                  {/* Cloudinary Media Storage Configurations */}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!guardAction('manageSettings')) return;
+                      saveCloudinaryConfig({
+                        cloudName: cloudinaryCloudName,
+                        uploadPreset: cloudinaryUploadPreset,
+                        apiKey: cloudinaryApiKey,
+                        apiSecret: cloudinaryApiSecret
+                      });
+                      addLog("Updated Cloudinary credentials configuration", "Settings");
+                      triggerToast("✨ Cloudinary configuration saved successfully!");
+                    }}
+                    className="bg-white border border-[#ffe1e6] p-5 rounded-xs shadow-xs space-y-4 text-left"
+                  >
+                    <div className="border-b border-stone-100 pb-3 flex justify-between items-center">
+                      <div>
+                        <h4 className="text-xs font-black text-[#801325] uppercase tracking-widest">Cloudinary Media Storage Integration</h4>
+                        <p className="text-[9px] text-stone-400 uppercase font-bold tracking-wider">Configure Cloudinary Cloud Name, Upload Preset, API Key, and API Secret for direct product image uploads</p>
+                      </div>
+                      <button
+                        type="submit"
+                        className="bg-[#C8A46B] hover:bg-[#b08b52] text-white px-4 py-2 text-[9px] font-black uppercase tracking-widest rounded-xs focus:outline-none transition-all shadow-xs cursor-pointer"
+                      >
+                        Save Credentials
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Cloud Name</label>
+                        <input
+                          type="text"
+                          value={cloudinaryCloudName}
+                          onChange={(e) => setCloudinaryCloudName(e.target.value)}
+                          placeholder="e.g. wsmfiodu"
+                          className="w-full text-[11px] font-mono px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs font-bold"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Upload Preset</label>
+                        <input
+                          type="text"
+                          value={cloudinaryUploadPreset}
+                          onChange={(e) => setCloudinaryUploadPreset(e.target.value)}
+                          placeholder="e.g. ml_default"
+                          className="w-full text-[11px] font-mono px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs font-bold"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">API Key</label>
+                        <input
+                          type="text"
+                          value={cloudinaryApiKey}
+                          onChange={(e) => setCloudinaryApiKey(e.target.value)}
+                          placeholder="e.g. 519148224756778"
+                          className="w-full text-[11px] font-mono px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">API Secret</label>
+                        <input
+                          type="password"
+                          value={cloudinaryApiSecret}
+                          onChange={(e) => setCloudinaryApiSecret(e.target.value)}
+                          placeholder="••••••••"
+                          className="w-full text-[11px] font-mono px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs font-bold"
+                        />
+                      </div>
+                    </div>
+                  </form>
+
+                  {/* Role based access permissions layout matrix */}
+                  <div className="bg-white border border-[#ffe1e6] p-5 rounded-xs shadow-xs text-left space-y-4">
+                    <div className="border-b border-stone-100 pb-3 flex justify-between items-center">
+                      <div>
+                        <h4 className="text-xs font-black text-stone-900 uppercase tracking-widest">Enterprise Role Permissions matrix</h4>
+                        <p className="text-[9px] text-stone-400 uppercase font-bold tracking-wider">Audit capability mappings for Administrator, Editor, and Guest Viewer</p>
+                      </div>
+                      <span className="bg-[#fff0f3] text-[#801325] text-[10px] font-black px-3 py-1 rounded-xs uppercase tracking-widest border border-[#ffd1d9]">
+                        Active Role: {currentRole} Mode
+                      </span>
+                    </div>
+
+                    <div className="overflow-x-auto text-[11px] font-semibold">
+                      <table className="w-full text-left text-xs border-collapse border border-stone-200">
+                        <thead>
+                          <tr className="bg-stone-50 text-[9px] uppercase tracking-widest font-black text-stone-500 border-b border-stone-200">
+                            <th className="p-3">Role Profile</th>
+                            <th className="p-3 text-center">Manage Products</th>
+                            <th className="p-3 text-center">Manage Orders</th>
+                            <th className="p-3 text-center">Manage Finance</th>
+                            <th className="p-3 text-center">Manage Settings</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-stone-150">
+                          {/* Row 1: Admin */}
+                          <tr className={currentRole === 'Admin' ? 'bg-[#fffcfd]' : ''}>
+                            <td className="p-3 font-bold text-stone-900 flex items-center space-x-1.5">
+                              <Shield size={12} className="text-[#C8A46B]" />
+                              <span>Administrator</span>
+                            </td>
+                            <td className="p-3 text-center text-emerald-600 font-extrabold">✔️ Fully Allowed</td>
+                            <td className="p-3 text-center text-emerald-600 font-extrabold">✔️ Fully Allowed</td>
+                            <td className="p-3 text-center text-emerald-600 font-extrabold">✔️ Fully Allowed</td>
+                            <td className="p-3 text-center text-emerald-600 font-extrabold">✔️ Fully Allowed</td>
+                          </tr>
+                          {/* Row 2: Editor */}
+                          <tr className={currentRole === 'Editor' ? 'bg-[#fffcfd]' : ''}>
+                            <td className="p-3 font-bold text-stone-900 flex items-center space-x-1.5">
+                              <Edit2 size={12} className="text-blue-500" />
+                              <span>Editor</span>
+                            </td>
+                            <td className="p-3 text-center text-emerald-600 font-extrabold">✔️ Fully Allowed</td>
+                            <td className="p-3 text-center text-emerald-600 font-extrabold">✔️ Fully Allowed</td>
+                            <td className="p-3 text-center text-emerald-600 font-extrabold">✔️ Fully Allowed</td>
+                            <td className="p-3 text-center text-rose-500 font-extrabold">🚫 Read-only</td>
+                          </tr>
+                          {/* Row 3: Viewer */}
+                          <tr className={currentRole === 'Viewer' ? 'bg-[#fffcfd]' : ''}>
+                            <td className="p-3 font-bold text-stone-900 flex items-center space-x-1.5">
+                              <Globe size={12} className="text-stone-400" />
+                              <span>Guest Viewer</span>
+                            </td>
+                            <td className="p-3 text-center text-rose-500 font-extrabold">🚫 Blocked</td>
+                            <td className="p-3 text-center text-rose-500 font-extrabold">🚫 Blocked</td>
+                            <td className="p-3 text-center text-rose-500 font-extrabold">🚫 Blocked</td>
+                            <td className="p-3 text-center text-rose-500 font-extrabold">🚫 Blocked</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ------ VIEW: PRODUCTS (CATALOG CRUD) ------ */}
+              {activeTab === 'products' && (
+                <div id="admin-products-view" className="text-left font-sans text-xs">
+                  {/* Edit or Add mode Overlay form container */}
+                  {(isAddingProduct || editingProduct) ? (
+                    <form onSubmit={editingProduct ? handleSaveProductEdit : handleAddNewProduct} className="bg-white border border-stone-200 p-5 rounded-xs space-y-4 shadow-sm animate-fadeIn">
+                      <div className="flex justify-between items-center border-b border-stone-100 pb-2.5 mb-2">
+                        <span className="font-extrabold uppercase tracking-widest text-[11px] text-stone-900 flex items-center space-x-1.5">
+                          <Tag size={13} className="text-stone-500" />
+                          <span>{editingProduct ? `Edit Abaya: ${editingProduct.name}` : 'Introduce Premium Abaya Couture'}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => { setIsAddingProduct(false); setEditingProduct(null); }}
+                          className="hover:text-stone-950 text-stone-400 font-bold focus:outline-none"
+                        >
+                          Cancel Form
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Model Name *</label>
+                          <input
+                            type="text"
+                            required
+                            value={prodForm.name}
+                            onChange={(e) => setProdForm({...prodForm, name: e.target.value})}
+                            placeholder="e.g. Zara Pearl Beaded Open Abaya"
+                            className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Store Category *</label>
+                          <select
+                            value={prodForm.category}
+                            onChange={(e) => setProdForm({...prodForm, category: e.target.value})}
+                            className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold bg-white"
+                          >
+                            {categories.length === 0 ? (
+                              <option value="">No categories defined yet</option>
+                            ) : (
+                              categories.map((cat) => (
+                                <option key={cat.id} value={cat.id}>
+                                  {cat.name}
+                                </option>
+                              ))
+                            )}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                        <div>
+                          <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Sale Price (Ethiopian Birr Br) *</label>
+                          <input
+                            type="number"
+                            required
+                            value={prodForm.price || ''}
+                            onChange={(e) => setProdForm({...prodForm, price: Number(e.target.value)})}
+                            placeholder="e.g. 7850"
+                            className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Original Price (Br) [Set higher for SALE banner]</label>
+                          <input
+                            type="number"
+                            value={prodForm.originalPrice || ''}
+                            onChange={(e) => setProdForm({...prodForm, originalPrice: Number(e.target.value)})}
+                            placeholder="e.g. 8500"
+                            className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Specific Fabric / Material *</label>
+                          <input
+                            type="text"
+                            required
+                            value={prodForm.zoomMaterial}
+                            onChange={(e) => setProdForm({...prodForm, zoomMaterial: e.target.value})}
+                            placeholder="e.g. Premium Grade A Nida Weave"
+                            className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Stock Quantity (pcs) *</label>
+                          <input
+                            type="number"
+                            required
+                            min="0"
+                            value={prodForm.quantity !== undefined ? prodForm.quantity : ''}
+                            onChange={(e) => setProdForm({...prodForm, quantity: Number(e.target.value)})}
+                            placeholder="e.g. 10"
+                            className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-4">
+                        <div className="flex items-center justify-between border-b pb-2 border-stone-100">
+                          <label className="block text-xs font-black text-[#801325] uppercase tracking-wider">
+                            የምርት ፎቶዎች (PRODUCT IMAGES - UP TO 4 PHOTOS)
+                          </label>
+                          <span className="text-[9px] text-stone-400 font-bold uppercase tracking-wide">
+                            Drag &amp; drop file or browse local files
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          {[
+                            { idKey: 'imageUrl', label: '① COVER PHOTO (ዋና ፎቶ) *', placeholder: 'Cover primary search thumbnail', required: true },
+                            { idKey: 'imageUrl2', label: '② PHOTO TWO (ሁለተኛ ፎቶ)', placeholder: 'Fabric zoom detail angle', required: false },
+                            { idKey: 'imageUrl3', label: '③ PHOTO THREE (ሶስተኛ ፎቶ)', placeholder: 'Model back view / detail', required: false },
+                            { idKey: 'imageUrl4', label: '④ PHOTO FOUR (አራተኛ ፎቶ)', placeholder: 'Styling recommendation / texture', required: false }
+                          ].map((slot, index) => {
+                            const val = prodForm[slot.idKey as 'imageUrl' | 'imageUrl2' | 'imageUrl3' | 'imageUrl4'] || '';
+                            const isData = val.startsWith('data:');
+                            return (
+                              <div key={slot.idKey} className="bg-[#fffbfa] border border-[#ffccd5]/50 hover:border-[#ff4970] p-3 rounded-md transition-colors flex flex-col space-y-2.5">
+                                <div className="flex justify-between items-center">
+                                  <label className="text-[10px] font-black text-[#801325] uppercase tracking-wide">
+                                    {slot.label}
+                                  </label>
+                                  {val && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setProdForm({ ...prodForm, [slot.idKey]: '' });
+                                        triggerToast(`🗑️ Cleared image slot ${index + 1}`);
+                                      }}
+                                      className="text-[9px] text-[#e22f56] font-black hover:underline cursor-pointer uppercase transition-all"
+                                    >
+                                      የአጥፋ (Clear)
+                                    </button>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-2.5">
+                                  {/* Small preview thumbnail with status */}
+                                  <div className="w-12 h-12 rounded border border-[#ffd2da] bg-white overflow-hidden shrink-0 flex items-center justify-center relative group">
+                                    {val ? (
+                                      <img
+                                        src={val}
+                                        alt={`Slot ${index + 1}`}
+                                        className="w-full h-full object-cover"
+                                        onError={(e) => {
+                                          (e.target as HTMLImageElement).src = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="%23ff4970" stroke-width="1.5"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>';
+                                        }}
+                                      />
+                                    ) : (
+                                      <div className="text-[#ffccd5] flex items-center justify-center">
+                                        <Image size={18} />
+                                      </div>
+                                    )}
+                                    {isData && (
+                                      <span className="absolute bottom-0 inset-x-0 bg-black/65 text-white text-[7px] font-bold text-center uppercase tracking-tighter select-none py-0.5 opacity-90">
+                                        Local
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {/* Direct local file selector button masquerading as beautiful dashed card */}
+                                  <label className="flex-1 flex flex-col items-center justify-center border-2 border-dashed border-[#ffccd5] hover:border-[#ff4970] bg-[#fffbfb] hover:bg-[#fff5f6] hover:text-[#801325] text-[#ff4970] p-2 rounded cursor-pointer transition-colors text-center select-none h-12">
+                                    <div className="flex items-center space-x-1.5">
+                                      <Plus size={12} className="shrink-0" />
+                                      <span className="text-[9.5px] font-black uppercase tracking-wider">ፎቶ መርጥ (Upload File)</span>
+                                    </div>
+                                    <span className="text-[7.5px] text-stone-400 font-bold uppercase tracking-wider mt-0.5">JPG / PNG Max 1.5MB</span>
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      className="hidden"
+                                      onChange={(e) => {
+                                        const file = e.target.files?.[0];
+                                        if (file) {
+                                          triggerToast("⏳ Uploading to Cloudinary...");
+                                          uploadImageToCloudinary(file)
+                                            .then((url) => {
+                                              setProdForm({ ...prodForm, [slot.idKey]: url });
+                                              triggerToast(`📸 Slot ${index + 1} custom photo uploaded beautifully to Cloudinary!`);
+                                            })
+                                            .catch((err) => {
+                                              console.error(err);
+                                              triggerToast("❌ Failed to upload image to Cloudinary.");
+                                            });
+                                        }
+                                      }}
+                                    />
+                                  </label>
+                                </div>
+
+                                {/* Textbox link input URL address hidden for validation */}
+                                <input
+                                  type="text"
+                                  className="sr-only"
+                                  required={slot.required}
+                                  value={val}
+                                  readOnly
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Detailed Description Gown cuts / fit *</label>
+                        <textarea
+                          rows={3}
+                          value={prodForm.description}
+                          onChange={(e) => setProdForm({...prodForm, description: e.target.value})}
+                          placeholder="Introduce custom calligraphy sleeves, sleeve loop features, buttons options..."
+                          className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold resize-none"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Sizes (Comma separated) *</label>
+                          <input
+                            type="text"
+                            value={prodForm.sizes}
+                            onChange={(e) => setProdForm({...prodForm, sizes: e.target.value})}
+                            placeholder="e.g. 52, 54, 56, 58, 60, 62"
+                            className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Colors (Comma separated) *</label>
+                          <input
+                            type="text"
+                            value={prodForm.colors}
+                            onChange={(e) => setProdForm({...prodForm, colors: e.target.value})}
+                            placeholder="e.g. Charcoal Black, Indigo Taupe, Mauve Pink"
+                            className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Quality Perks Features (One line per feature)</label>
+                        <textarea
+                          rows={2}
+                          value={prodForm.features}
+                          onChange={(e) => setProdForm({...prodForm, features: e.target.value})}
+                          placeholder="Includes matching premium Chiffon Hijab&#10;Adjustable hidden waist wraps"
+                          className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold resize-none"
+                        />
+                      </div>
+
+                      <div className="pt-2 flex space-x-3 select-none">
+                        <button
+                          type="submit"
+                          className="flex-1 bg-stone-900 border border-stone-900 text-white hover:bg-stone-950 py-3 text-[10.5px] font-black tracking-widest uppercase rounded-sm transition-all focus:outline-none cursor-pointer"
+                        >
+                          {editingProduct ? 'Update Gown Specifications' : 'Upload Gown to Inventory'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setIsAddingProduct(false); setEditingProduct(null); }}
+                          className="flex-1 border border-stone-250 hover:bg-neutral-50 text-stone-700 py-3 text-[10.5px] font-black tracking-widest uppercase rounded-sm transition-all focus:outline-none cursor-pointer"
+                        >
+                          Back to list
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    /* Products lists */
+                    <div className="space-y-3">
+                      {filteredProducts.length === 0 ? (
+                        <div className="p-8 text-center bg-stone-100 border border-stone-200/50 rounded-sm select-none">
+                          <AlertCircle size={22} className="mx-auto text-stone-400 mb-2" />
+                          <p className="font-extrabold text-stone-800 uppercase tracking-wider mb-0.5">No Abayas identified</p>
+                          <p className="text-stone-500 text-[11px]">Clear search key &ldquo;<span className="font-semibold text-stone-700">{searchQuery}</span>&rdquo; or create a custom cut piece above.</p>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          {filteredProducts.map((p, index) => (
+                            <div key={`${p.id}-${index}`} className="bg-white border border-stone-200 p-4 rounded-xs flex gap-3.5 h-36 relative hover:shadow-xs transition-shadow">
+                              {/* product photo */}
+                              <div className="w-20.5 h-full shrink-0 border border-stone-100 bg-stone-100 rounded-xs overflow-hidden">
+                                <img src={p.imageUrl} alt={p.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                              </div>
+
+                              <div className="flex-1 min-w-0 flex flex-col justify-between">
+                                <div>
+                                  <div className="flex justify-between items-start">
+                                    <span className="text-[8.5px] text-stone-400 font-extrabold uppercase tracking-widest bg-stone-100 px-2.5 py-0.5 rounded-sm">
+                                      {p.category.replace('-', ' ')}
+                                    </span>
+                                    <span className="font-bold text-emerald-600 block text-[11.5px]">
+                                      Br {p.price.toLocaleString('en-US')}
+                                    </span>
+                                  </div>
+
+                                  <h4 className="font-black text-stone-900 tracking-wide text-[12.5px] truncate mt-1">{p.name}</h4>
+                                  <p className="text-stone-400 leading-normal text-[10px] line-clamp-2 mt-0.5">{p.description}</p>
+                                </div>
+
+                                <div className="flex justify-between items-center text-[10px] font-bold text-stone-500 border-t border-stone-100 pt-2 shrink-0 select-none">
+                                  <span>Material: <span className="text-stone-800">{p.zoomMaterial || "Nida Weave"}</span></span>
+                                  
+                                  {/* Management buttons */}
+                                  <div className="flex space-x-1.5 ml-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleEditProduct(p)}
+                                      className="p-1 px-1.5 border border-stone-200 hover:border-stone-500 hover:bg-neutral-100 hover:text-stone-900 rounded-sm text-stone-500 transition-colors cursor-pointer"
+                                      title="Edit details"
+                                    >
+                                      <Edit2 size={11} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteProduct(p.id)}
+                                      className="p-1 px-1.5 border border-red-100 text-red-500 hover:bg-red-50/50 hover:border-red-200 rounded-sm transition-colors cursor-pointer"
+                                      title="Delete"
+                                    >
+                                      <Trash2 size={11} />
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ------ VIEW: ORDERS (SIMULATED CLIENT PURCHASE TRANSACTIONS) ------ */}
+              {activeTab === 'orders' && (
+                <div id="admin-orders-view" className="text-left font-sans text-xs">
+                  {filteredOrders.length === 0 ? (
+                    <div className="p-8 text-center bg-stone-150 border border-stone-200/50 rounded-sm select-none">
+                      <ShoppingCart size={22} className="mx-auto text-stone-400 mb-2" />
+                      <p className="font-black text-stone-850 uppercase tracking-widest leading-none mb-1">No Orders Logged</p>
+                      <p className="text-stone-500 text-[11px]">Go select abayas, place sandboxed checkout orders via Telebirr or CBE Birr, and they will log live here!</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {filteredOrders.map((ord, index) => (
+                        <div key={`${ord.id}-${index}`} className="bg-white border border-stone-200 rounded-xs p-4.5 space-y-3 shadow-xs">
+                          {/* Top coordination row */}
+                          <div className="flex flex-col sm:flex-row sm:items-baseline justify-between border-b border-stone-100 pb-2 gap-2 select-none">
+                            <div className="flex items-center space-x-2">
+                              <span className="font-extrabold text-stone-900 font-mono tracking-wider text-[12.5px] uppercase">{ord.id}</span>
+                              <span className="text-stone-300 text-xs">|</span>
+                              <span className="text-[10px] text-stone-400 font-bold">{ord.date}</span>
+                            </div>
+
+                            <div className="flex items-center space-x-3.5">
+                              {/* Status badge selectors mapping */}
+                              <div>
+                                <span className="text-[9px] text-stone-400 font-extrabold tracking-wider uppercase mr-1">STATUS:</span>
+                                <select
+                                  value={ord.status}
+                                  onChange={(e) => handleUpdateOrderStatus(ord.id, e.target.value)}
+                                  className={`text-[9.5px] font-black uppercase px-2 py-0.5 rounded-sm border focus:outline-none cursor-pointer ${
+                                    ord.status === 'Delivered' ? 'bg-emerald-100 text-emerald-800 border-emerald-200' :
+                                    ord.status === 'Shipped' ? 'bg-blue-100 text-blue-850 border-blue-200' :
+                                    'bg-amber-100 text-amber-900 border-amber-250'
+                                  }`}
+                                >
+                                  <option value="Pending">Pending</option>
+                                  <option value="Shipped">In Transit</option>
+                                  <option value="Delivered">Delivered</option>
+                                </select>
+                              </div>
+
+                              <button
+                                onClick={() => handleDeleteOrder(ord.id)}
+                                className="text-red-500 hover:text-red-700 hover:bg-red-50 rounded-full p-1"
+                                title="Remove Invoice record"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Order Details Column details */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4.5">
+                            {/* Client address and coordinates */}
+                            <div className="space-y-1">
+                              <span className="text-[9.5px] text-stone-400 font-extrabold uppercase tracking-wide block">CUSTOMER CONTACTS</span>
+                              <p className="font-black text-stone-900 leading-none">{ord.fullName}</p>
+                              <p className="text-stone-500 text-[11px] font-medium leading-none mt-1">{ord.email}</p>
+                              <p className="text-stone-800 text-[11px] font-bold font-mono tracking-wide leading-none mt-1">{ord.phone || "No phone logged"}</p>
+                            </div>
+
+                            {/* Destination coordinates */}
+                            <div className="space-y-1">
+                              <span className="text-[9.5px] text-stone-400 font-extrabold uppercase tracking-wide block">DELIVERY ADDRESS</span>
+                              <p className="text-stone-700 leading-tight font-medium">{ord.address}</p>
+                              <p className="text-stone-500 text-[10.5px] font-bold">{ord.city}, Ethiopia</p>
+                            </div>
+
+                            {/* settlement total */}
+                            <div className="space-y-1">
+                              <span className="text-[9.5px] text-stone-400 font-extrabold uppercase tracking-wide block">GRAND TOTAL</span>
+                              <span className="font-extrabold tracking-wider text-stone-900 text-sm block">Br {ord.totalAmount.toLocaleString('en-US')}</span>
+                              <span className="text-[9px] font-black uppercase bg-stone-100 text-stone-800 px-2 py-0.5 rounded-sm tracking-widest inline-block mt-1 font-mono">{ord.paymentMethod}</span>
+                            </div>
+
+                            {/* Payment Receipt screen upload preview */}
+                            <div className="space-y-1">
+                              <span className="text-[9.5px] text-stone-400 font-extrabold uppercase tracking-wide block">ክፍያ ደረሰኝ / TRANSFER RECEIPT</span>
+                              {ord.receiptImage ? (
+                                <div className="mt-1 select-none">
+                                  <a href={ord.receiptImage} target="_blank" rel="noopener noreferrer" className="inline-block relative group border border-stone-200 hover:border-stone-500 rounded-sm overflow-hidden p-0.5 bg-white cursor-zoom-in transition-all">
+                                    <img src={ord.receiptImage} alt="Receipt Screenshot" className="h-10 w-20 object-contain" />
+                                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[8px] font-bold uppercase tracking-wider">
+                                      VIEW IMAGE
+                                    </div>
+                                  </a>
+                                </div>
+                              ) : (
+                                <span className="block text-[11px] text-stone-400 italic font-medium pt-1 select-none">No receipt uploaded</span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Products list detail */}
+                          <div className="bg-stone-50/70 p-3.5 border border-stone-150 rounded-sm">
+                            <span className="text-[9px] text-stone-400 font-extrabold block uppercase tracking-wide mb-1.5">ITEMS PURCHASED</span>
+                            <div className="space-y-1 text-[11.5px] text-stone-600 font-medium">
+                              {ord.items.map((item, idx) => (
+                                <div key={idx} className="flex justify-between items-baseline">
+                                  <span>{item.name} <span className="text-stone-400 text-[10px] font-extrabold ml-1">x{item.quantity}</span></span>
+                                  <span className="font-bold text-stone-800">Br {(item.price * item.quantity).toLocaleString('en-US')}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ------ VIEW: REVIEWS MODERATION ------ */}
+              {activeTab === 'reviews' && (
+                <div id="admin-reviews-view" className="text-left font-sans text-xs">
+                  {reviews.length === 0 ? (
+                    <div className="p-8 text-center bg-stone-100 border border-stone-200/50 rounded-sm select-none">
+                      <Star size={22} className="mx-auto text-stone-400 mb-2" />
+                      <p className="font-extrabold text-stone-800 uppercase tracking-wider mb-0.5">Database of Reviews is empty</p>
+                      <p className="text-stone-500 text-[11px]">Customers reviews are dynamic. Use the homepage footer reviews form to add fresh ones!</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {reviews.map((rev, index) => (
+                        <div key={`${rev.id}-${index}`} className="bg-white border border-stone-250/70 p-4 rounded-xs shadow-xs relative flex justify-between items-start">
+                          <div>
+                            <div className="flex items-center space-x-2 select-none">
+                              {/* reviewer name */}
+                              <span className="font-black text-stone-900 text-xs uppercase tracking-wide leading-none">{rev.author}</span>
+                              <span className="text-stone-300 text-xs">/</span>
+                              <span className="text-[10px] text-stone-400 font-semibold">{rev.date}</span>
+                            </div>
+
+                            {/* Star rating icons */}
+                            <div className="flex items-center space-x-0.5 mt-1.5 text-amber-500 select-none">
+                              {Array.from({ length: rev.rating }).map((_, i) => (
+                                <Star key={i} size={11} fill="currentColor" className="stroke-none" />
+                              ))}
+                            </div>
+
+                            {/* associated product name */}
+                            {rev.productName && (
+                              <p className="text-[10px] text-stone-400 font-extrabold uppercase mt-1 leading-none">
+                                GOWN ASSOCIATED: <span className="text-stone-700 font-black">{rev.productName}</span>
+                              </p>
+                            )}
+
+                            {/* message review content */}
+                            <p className="text-stone-600 text-[12px] leading-relaxed mt-2 italic font-medium pr-8">{rev.text}</p>
+                          </div>
+
+                          <button
+                            onClick={() => handleDeleteReview(rev.id)}
+                            className="text-stone-400 hover:text-red-500 p-1 border border-stone-100 rounded-full hover:border-red-100 hover:bg-red-50/50 transition-all shrink-0 cursor-pointer"
+                            title="Drop review rating"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ------ VIEW: Creative BLOG ARTICLES ------ */}
+              {activeTab === 'blogs' && (
+                <div id="admin-blogs-view" className="text-left font-sans text-xs">
+                  {/* Write/Edit blog template form */}
+                  {(isAddingPost || editingPost) ? (
+                    <form onSubmit={editingPost ? handleSavePostEdit : handleAddNewPost} className="bg-white border border-stone-200 p-5 rounded-xs space-y-4 shadow-sm animate-fadeIn">
+                      <div className="flex justify-between items-center border-b border-stone-100 pb-2.5 mb-2 select-none">
+                        <span className="font-extrabold uppercase tracking-widest text-[11px] text-stone-900 flex items-center space-x-1.5">
+                          <FileText size={13} className="text-stone-500" />
+                          <span>{editingPost ? `Edit Article: ${editingPost.title}` : 'Draft Creative Couture Article'}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => { setIsAddingPost(false); setEditingPost(null); }}
+                          className="hover:text-stone-950 text-stone-400 font-bold focus:outline-none"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div className="sm:col-span-2">
+                          <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Article Title *</label>
+                          <input
+                            type="text"
+                            required
+                            value={postForm.title}
+                            onChange={(e) => setPostForm({...postForm, title: e.target.value})}
+                            placeholder="e.g. Elevating Linen: Modern cuts and drape weight"
+                            className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Category tag *</label>
+                          <select
+                            value={postForm.category}
+                            onChange={(e) => setPostForm({...postForm, category: e.target.value})}
+                            className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold bg-white"
+                          >
+                            <option value="Modest Living">Modest Living</option>
+                            <option value="Fibre & Fashion">Fibre & Fashion</option>
+                            <option value="Fabric Guide">Fabric Guide</option>
+                            <option value="Tradition Insight">Tradition Insight</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Banner Image (የብሎግ ፎቶ) *</label>
+                          <input
+                            type="text"
+                            className="sr-only"
+                            required
+                            value={postForm.imageUrl}
+                            readOnly
+                          />
+
+                          {/* Drag & Drop uploader for Blog Banner */}
+                          <div className="border-2 border-dashed border-stone-200 hover:border-[#ff4970] transition-colors bg-stone-50 rounded-xs p-3 text-center cursor-pointer relative">
+                            <input 
+                              type="file" 
+                              accept="image/*" 
+                              className="absolute inset-0 opacity-0 cursor-pointer z-10" 
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                  if (file.size > 2.5 * 1024 * 1024) {
+                                    triggerToast("⚠️ Custom photo file is too large! Please upload under 2.5MB.");
+                                    return;
+                                  }
+                                  const reader = new FileReader();
+                                  reader.onload = (event) => {
+                                    if (event.target?.result) {
+                                      setPostForm({...postForm, imageUrl: event.target.result as string});
+                                      triggerToast("📸 Local blog banner photo uploaded and converted successfully!");
+                                    }
+                                  };
+                                  reader.readAsDataURL(file);
+                                }
+                              }}
+                            />
+                            {postForm.imageUrl ? (
+                              <div className="flex items-center gap-3 text-left">
+                                <img 
+                                  src={postForm.imageUrl} 
+                                  alt="Preview" 
+                                  className="w-12 h-12 object-cover rounded border border-stone-200"
+                                  onError={(e) => {
+                                    (e.target as HTMLImageElement).src = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="%23ff4970" stroke-width="1.5"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>';
+                                  }}
+                                />
+                                <div className="font-sans">
+                                  <p className="text-[10px] font-bold text-stone-600">Photo Loaded successfully / ፎቶው ተጭኗል</p>
+                                  <p className="text-[8px] text-stone-400">Click or drag another to change / ለመቀየር በድጋሚ ይጫኑ</p>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex flex-col items-center justify-center space-y-1 font-sans">
+                                <Image className="text-stone-400" size={18} />
+                                <span className="text-[9.5px] font-bold text-stone-600">Drag & Drop Image here, or <span className="text-[#ff4970] underline">Browse files</span></span>
+                                <span className="text-[8px] text-stone-400">ምስሉን እዚህ ይጎትቱ ወይም ፋይል ይምረጡ</span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Estimated Reading Time *</label>
+                          <input
+                            type="text"
+                            required
+                            value={postForm.readTime}
+                            onChange={(e) => setPostForm({...postForm, readTime: e.target.value})}
+                            placeholder="e.g. 5 min read"
+                            className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Card Brief Snippet *</label>
+                        <input
+                          type="text"
+                          required
+                          value={postForm.snippet}
+                          onChange={(e) => setPostForm({...postForm, snippet: e.target.value})}
+                          placeholder="Short summary displayed on the card grid"
+                          className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Full Article Material content *</label>
+                        <textarea
+                          rows={6}
+                          required
+                          value={postForm.content}
+                          onChange={(e) => setPostForm({...postForm, content: e.target.value})}
+                          placeholder="Draft paragraphs. Use double spacing on line ending for paragraphs..."
+                          className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold resize-none"
+                        />
+                      </div>
+
+                      <div className="pt-2 flex space-x-3 select-none">
+                        <button
+                          type="submit"
+                          className="flex-1 bg-stone-900 border border-stone-900 text-white hover:bg-stone-950 py-3 text-[10.5px] font-black tracking-widest uppercase rounded-sm transition-all focus:outline-none cursor-pointer"
+                        >
+                          {editingPost ? 'Save Editorial update' : 'Publish Editorial'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setIsAddingPost(false); setEditingPost(null); }}
+                          className="flex-1 border border-stone-250 hover:bg-neutral-50 text-stone-700 py-3 text-[10.5px] font-black tracking-widest uppercase rounded-sm transition-all focus:outline-none cursor-pointer"
+                        >
+                          Back to list
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    /* Article listing mapping */
+                    <div className="space-y-3">
+                      {posts.length === 0 ? (
+                        <div className="p-8 text-center bg-stone-100 border border-stone-200/50 rounded-sm select-none">
+                          <FileText size={22} className="mx-auto text-stone-400 mb-2" />
+                          <p className="font-extrabold text-stone-850 uppercase tracking-wider">No Articles Published</p>
+                          <p className="text-stone-500 text-[11px] mt-0.5">Click the &ldquo;Write Article&rdquo; button above to compose a gorgeous blog essay.</p>
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {posts.map((post, index) => (
+                            <div key={`${post.id}-${index}`} className="bg-white border border-stone-200 p-4 rounded-xs relative flex justify-between items-center group">
+                              <div className="flex items-center gap-4.5">
+                                {/* image mini preview */}
+                                <div className="h-14 w-20 shrink-0 border border-stone-150 bg-stone-100 rounded-xs overflow-hidden select-none">
+                                  <img src={post.imageUrl} alt={post.title} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                                </div>
+
+                                <div className="text-left font-sans">
+                                  <div className="flex items-center space-x-1.5 select-none">
+                                    <span className="text-[8.5px] text-stone-400 font-extrabold uppercase tracking-wide">{post.category}</span>
+                                    <span className="text-stone-300 text-[10px]">•</span>
+                                    <span className="text-[9.5px] text-stone-400 font-bold">{post.date}</span>
+                                  </div>
+                                  <h4 className="font-black text-stone-900 tracking-wide text-xs md:text-sm mt-0.5 pr-2 max-w-sm sm:max-w-md line-clamp-1">{post.title}</h4>
+                                  <p className="text-stone-450 text-[10.5px] line-clamp-1 mt-0.5">{post.snippet}</p>
+                                </div>
+                              </div>
+
+                              <div className="flex space-x-1 ml-2 shrink-0 select-none">
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditPost(post)}
+                                  className="p-1 px-2 border border-stone-200 hover:border-stone-500 hover:bg-neutral-100 hover:text-stone-900 rounded-sm text-stone-500 transition-colors cursor-pointer"
+                                  title="Edit blog post"
+                                >
+                                  <Edit2 size={11} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeletePost(post.id)}
+                                  className="p-1 px-2 border border-red-150 text-red-500 hover:bg-red-50 hover:border-red-200 rounded-sm transition-colors cursor-pointer"
+                                  title="Delete blog post"
+                                >
+                                  <Trash2 size={11} />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ------ VIEW: CLIENT INBOX MESSAGE INTAKE ------ */}
+              {activeTab === 'inquiries' && (
+                <div id="admin-inquiries-view" className="text-left font-sans text-xs">
+                  {inquiries.length === 0 ? (
+                    <div className="p-8 text-center bg-stone-100 border border-stone-200/50 rounded-sm select-none">
+                      <MessageSquare size={22} className="mx-auto text-stone-400 mb-2" />
+                      <p className="font-extrabold text-stone-850 uppercase tracking-widest leading-none mb-1">Customer Inbox is Empty</p>
+                      <p className="text-stone-500 text-[11px]">Any suggestions, custom measurements notes, or feedback filled below the homepage footer contact block will register here.</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {inquiries.map((inq, index) => (
+                        <div key={`${inq.id}-${index}`} className="bg-white border border-stone-200 rounded-xs p-4.5 space-y-3 relative hover:shadow-xs transition-shadow">
+                          <div className="flex justify-between items-start border-b border-stone-100 pb-2 select-none">
+                            <div className="flex items-center space-x-2">
+                              <span className="font-extrabold text-stone-900 text-[12px] uppercase">{inq.name}</span>
+                              <span className="text-stone-300 text-xs">/</span>
+                              <span className="text-stone-500 text-[11px] font-semibold">{inq.email}</span>
+                            </div>
+                            <div className="flex items-center space-x-2.5">
+                              <span className="text-[10px] text-stone-400 font-bold">{inq.date}</span>
+                              <button
+                                onClick={() => handleDeleteInquiry(inq.id)}
+                                className="text-stone-400 hover:text-red-500 p-1 rounded-sm"
+                                title="Clear message"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="text-[12px] text-stone-700 leading-relaxed font-semibold italic pr-12">
+                            &ldquo;{inq.message}&rdquo;
+                          </div>
+
+                          {/* Quick sandbox reply handle */}
+                          <div className="bg-stone-50/50 hover:bg-stone-50 p-3.5 border border-stone-150 rounded-xs mt-3 flex items-center justify-between select-none">
+                            <span className="text-[10px] text-stone-400 font-bold uppercase">Quick Interactive Action:</span>
+                            <a
+                              href={`mailto:${inq.email}?subject=Hawlet Collection Modest Couture Response`}
+                              className="bg-stone-900 hover:bg-stone-950 text-amber-100 text-[9px] font-black tracking-widest uppercase px-3 py-1.5 rounded-sm transition-all focus:outline-none"
+                              id={`reply-mailto-${inq.id}`}
+                            >
+                              Open Mailto Reply
+                            </a>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ------ VIEW: SOCIAL LINKS CONFIGURATION ------ */}
+              {activeTab === 'socials' && (
+                <div id="admin-socials-view" className="text-left font-sans text-xs max-w-xl mx-auto">
+                  <form onSubmit={(e) => {
+                    e.preventDefault();
+                    onUpdateSocialLinks({
+                      instagram: localSocials.instagram,
+                      facebook: localSocials.facebook,
+                      tiktok: localSocials.tiktok,
+                      imo: localSocials.imo
+                    });
+                    onUpdateTelegramRecipient(localTelegram);
+                    onUpdateCbeAccount(localCbe);
+                    onUpdateTelebirrNumber(localTelebirr);
+                    onUpdateLogoUrl(localLogoUrl);
+                    triggerToast("✨ Store configuration parameters updated successfully!");
+                  }} className="bg-white border border-stone-200 rounded-md p-6 space-y-5 shadow-sm">
+                    <div className="border-b border-stone-100 pb-3">
+                      <h4 className="font-extrabold text-[#801325] text-sm uppercase tracking-wide">Update Store & Settings</h4>
+                      <p className="text-stone-500 text-[10px] mt-1">Configure your brand logo, payment gateway accounts, Telegram order notifications, and social media links.</p>
+                    </div>
+
+                    <div className="space-y-4">
+                      {/* Logo URL Input with Live circular preview */}
+                      <div className="space-y-2 border-b border-stone-100 pb-4">
+                        <label className="block text-[10px] font-black text-[#ff4970] uppercase tracking-wider">የሱቅ መለያ ሎጎ / ፎቶ (Boutique Brand Logo Photo & Link):</label>
+                        <p className="text-stone-400 text-[9px] mt-0.5 mb-1.5">Upload a device image file directly or paste an external direct image link to update the circular main store brand logo icon displayed in the navigation bar.</p>
+                        <div className="flex flex-col sm:flex-row items-center gap-4">
+                          <div className="w-16 h-16 rounded-full border-2 border-[#ff4970] overflow-hidden shrink-0 shadow-sm bg-stone-50 flex items-center justify-center relative group">
+                            <img
+                              src={localLogoUrl || "/src/assets/images/hawlet_new_logo_1782190913429.jpg"}
+                              alt="Logo Preview"
+                              className="w-full h-full object-cover rounded-full"
+                              onError={(e) => {
+                                (e.target as HTMLImageElement).src = "/src/assets/images/hawlet_new_logo_1782190913429.jpg";
+                              }}
+                            />
+                            {localLogoUrl.startsWith("data:") && (
+                              <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                                <span className="text-[8px] text-white font-black uppercase text-center px-1">Custom</span>
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex-1 w-full space-y-2.5">
+                            {/* Dual upload or type mechanism */}
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-left">
+                              {/* Option A: Direct Device Upload trigger */}
+                              <label className="flex flex-col items-center justify-center border-2 border-dashed border-[#ffccd5] hover:border-[#ff4970] bg-[#fffbfb] hover:bg-[#fff5f6] px-3.5 py-2 rounded-sm cursor-pointer transition-colors group select-none">
+                                <div className="flex items-center space-x-1.5">
+                                  <Image size={13} className="text-[#ff4970] group-hover:scale-110 transition-transform" />
+                                  <span className="text-[10px] font-black text-[#801325] uppercase tracking-wider">ቀጥታ ፎቶ ለመጫን (Upload Photo)</span>
+                                </div>
+                                <span className="text-[8px] text-stone-400 font-semibold tracking-wide uppercase mt-0.5">PNG, JPG, WebP (Max 2MB)</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    if (file) {
+                                      if (file.size > 2 * 1024 * 1024) {
+                                        triggerToast("⚠️ Image size too large. Please upload photos under 2MB.");
+                                        return;
+                                      }
+                                      const reader = new FileReader();
+                                      reader.onload = (event) => {
+                                        if (event.target?.result) {
+                                          setLocalLogoUrl(event.target.result as string);
+                                          triggerToast("📸 Custom logo loaded successfully! Remember to Save.");
+                                        }
+                                      };
+                                      reader.readAsDataURL(file);
+                                    }
+                                  }}
+                                />
+                              </label>
+
+                              <input
+                                type="text"
+                                className="sr-only"
+                                required
+                                value={localLogoUrl}
+                                readOnly
+                              />
+                            </div>
+
+                            <div className="flex items-center justify-between text-[9px]">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setLocalLogoUrl("/src/assets/images/hawlet_new_logo_1782190913429.jpg");
+                                  triggerToast("♻️ Reset logo URL state. Click Save to complete.");
+                                }}
+                                className="text-[#ff4970] font-black uppercase tracking-wider hover:underline focus:outline-none cursor-pointer"
+                              >
+                                Reset to Default Logo
+                              </button>
+                              
+                              {localLogoUrl.startsWith("data:") ? (
+                                <span className="text-[9px] text-[#ff4970] font-black uppercase tracking-widest animate-pulse">
+                                  ✨ CUSTOM CHOSEN PHOTO
+                                </span>
+                              ) : (
+                                <span className="text-[9px] text-stone-400 font-bold uppercase tracking-wider">
+                                  Default/Remote Asset is active
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Instagram */}
+                      <div className="space-y-1.5">
+                        <label className="block text-[10px] font-black text-stone-700 uppercase tracking-wider">Instagram Link:</label>
+                        <div className="flex rounded-sm border border-stone-250 bg-stone-50 overflow-hidden focus-within:ring-1 focus-within:ring-stone-400 focus-within:border-stone-400">
+                          <span className="bg-stone-100 text-stone-500 px-3 py-2 border-r border-stone-200 select-none text-[10px] font-bold w-12 text-center">INSTA</span>
+                          <input
+                            type="url"
+                            required
+                            value={localSocials.instagram}
+                            onChange={(e) => setLocalSocials(prev => ({ ...prev, instagram: e.target.value }))}
+                            className="flex-1 bg-white px-3 py-2 text-xs text-stone-800 focus:outline-none"
+                            placeholder="https://instagram.com/yourbrand"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Facebook */}
+                      <div className="space-y-1.5">
+                        <label className="block text-[10px] font-black text-stone-700 uppercase tracking-wider">Facebook Link:</label>
+                        <div className="flex rounded-sm border border-stone-250 bg-stone-50 overflow-hidden focus-within:ring-1 focus-within:ring-stone-400 focus-within:border-stone-400">
+                          <span className="bg-stone-100 text-stone-500 px-3 py-2 border-r border-stone-200 select-none text-[10px] font-bold w-12 text-center">FB</span>
+                          <input
+                            type="url"
+                            required
+                            value={localSocials.facebook}
+                            onChange={(e) => setLocalSocials(prev => ({ ...prev, facebook: e.target.value }))}
+                            className="flex-1 bg-white px-3 py-2 text-xs text-stone-800 focus:outline-none"
+                            placeholder="https://facebook.com/yourbrand"
+                          />
+                        </div>
+                      </div>
+
+                      {/* TikTok */}
+                      <div className="space-y-1.5">
+                        <label className="block text-[10px] font-black text-stone-700 uppercase tracking-wider">TikTok Link:</label>
+                        <div className="flex rounded-sm border border-stone-250 bg-stone-50 overflow-hidden focus-within:ring-1 focus-within:ring-stone-400 focus-within:border-stone-400">
+                          <span className="bg-stone-100 text-stone-500 px-3 py-2 border-r border-stone-200 select-none text-[10px] font-bold w-12 text-center">TIKTOK</span>
+                          <input
+                            type="url"
+                            required
+                            value={localSocials.tiktok}
+                            onChange={(e) => setLocalSocials(prev => ({ ...prev, tiktok: e.target.value }))}
+                            className="flex-1 bg-white px-3 py-2 text-xs text-stone-800 focus:outline-none"
+                            placeholder="https://tiktok.com/@yourbrand"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Imo */}
+                      <div className="space-y-1.5">
+                        <label className="block text-[10px] font-black text-stone-700 uppercase tracking-wider">Imo Link (የኢሞ አድራሻ):</label>
+                        <div className="flex rounded-sm border border-stone-250 bg-stone-50 overflow-hidden focus-within:ring-1 focus-within:ring-stone-400 focus-within:border-stone-400">
+                          <span className="bg-[#00a2ed] text-white px-3 py-2 border-r border-[#0092dd] select-none text-[10px] font-black w-12 text-center">IMO</span>
+                          <input
+                            type="url"
+                            value={localSocials.imo || ""}
+                            onChange={(e) => setLocalSocials(prev => ({ ...prev, imo: e.target.value }))}
+                            className="flex-1 bg-white px-3 py-2 text-xs text-stone-800 focus:outline-none"
+                            placeholder="https://imo.to/yourprofile or phone"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Telegram Username */}
+                      <div className="space-y-1.5 border-t border-stone-150 pt-4">
+                        <label className="block text-[10px] font-black text-sky-900 uppercase tracking-wider">የቴሌግራም አድራሻ (Telegram Order Recipient Username/Link):</label>
+                        <p className="text-stone-400 text-[9px] mt-0.5 mb-1.5">Specify your personal/company Telegram handle to instantly receive prefilled custom buyer invoices during checkout.</p>
+                        <div className="flex rounded-sm border border-sky-200 bg-sky-50/20 overflow-hidden focus-within:ring-1 focus-within:ring-sky-500 focus-within:border-sky-500">
+                          <span className="bg-sky-100 text-sky-700 px-3 py-2 border-r border-sky-250 select-none text-[10px] font-bold w-12 text-center">TELE</span>
+                          <input
+                            type="text"
+                            required
+                            value={localTelegram}
+                            onChange={(e) => setLocalTelegram(e.target.value)}
+                            className="flex-1 bg-white px-3 py-2 text-xs text-stone-800 font-bold focus:outline-none"
+                            placeholder="e.g. meymunamohammed or custom_user_id"
+                          />
+                        </div>
+                      </div>
+
+                      {/* CBE Account config */}
+                      <div className="space-y-1.5 border-t border-stone-150 pt-4">
+                        <label className="block text-[10px] font-black text-amber-900 uppercase tracking-wider">የባንክ ሂሳብ ቁጥር (Commercial Bank of Ethiopia - CBE Account):</label>
+                        <p className="text-stone-400 text-[9px] mt-0.5 mb-1.5">Specify the CBE bank account number where buyers should transfer money for their orders.</p>
+                        <div className="flex rounded-sm border border-amber-250 bg-amber-50/20 overflow-hidden focus-within:ring-1 focus-within:ring-amber-500 focus-within:border-amber-500">
+                          <span className="bg-amber-100 text-amber-900 px-3 py-2 border-r border-amber-250 select-none text-[10px] font-bold w-12 text-center">CBE</span>
+                          <input
+                            type="text"
+                            required
+                            value={localCbe}
+                            onChange={(e) => setLocalCbe(e.target.value)}
+                            className="flex-1 bg-white px-3 py-2 text-xs text-stone-800 font-bold focus:outline-none"
+                            placeholder="e.g. 1000551234567"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Telebirr Phone Number config */}
+                      <div className="space-y-1.5 border-t border-stone-150 pt-4">
+                        <label className="block text-[10px] font-black text-emerald-950 uppercase tracking-wider">ቴሌብር ስልክ ቁጥር (Telebirr Wallet Mobile Number):</label>
+                        <p className="text-stone-400 text-[9px] mt-0.5 mb-1.5">Specify the Telebirr phone number to receive instant mobile wallet transfer settlements.</p>
+                        <div className="flex rounded-sm border border-emerald-250 bg-emerald-50/10 overflow-hidden focus-within:ring-1 focus-within:ring-emerald-500 focus-within:border-emerald-500">
+                          <span className="bg-emerald-100 text-emerald-800 px-3 py-2 border-r border-emerald-250 select-none text-[10px] font-bold w-12 text-center">BIRR</span>
+                          <input
+                            type="text"
+                            required
+                            value={localTelebirr}
+                            onChange={(e) => setLocalTelebirr(e.target.value)}
+                            className="flex-1 bg-white px-3 py-2 text-xs text-stone-800 font-bold focus:outline-none"
+                            placeholder="e.g. 0912345678"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="w-full bg-stone-900 hover:bg-stone-950 text-white hover:text-amber-100 text-[10px] font-black tracking-widest uppercase py-3 rounded-sm transition-all shadow-md focus:outline-none cursor-pointer"
+                    >
+                      SAVE CONFIGURATIONS
+                    </button>
+                  </form>
+                </div>
+              )}
+
+              {/* ------ VIEW: HERO CAROUSEL SLIDESHOW CRUD ------ */}
+              {activeTab === 'slides' && (
+                <div id="admin-slides-view" className="text-left font-sans text-xs">
+                  {/* Edit or Add mode Overlay form container */}
+                  {(isAddingSlide || editingSlide) ? (
+                    <form onSubmit={editingSlide ? handleSaveSlideEdit : handleAddNewSlide} className="bg-white border border-stone-200 p-5 rounded-xs space-y-4 shadow-sm animate-fadeIn">
+                      <div className="flex justify-between items-center border-b border-stone-100 pb-2.5 mb-2">
+                        <span className="font-extrabold uppercase tracking-widest text-[11px] text-stone-900 flex items-center space-x-1.5">
+                          <Image size={13} className="text-stone-500" />
+                          <span>{editingSlide ? `Edit Carousel Slide` : 'Add Custom Landing Slide'}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => { setIsAddingSlide(false); setEditingSlide(null); }}
+                          className="hover:text-stone-950 text-stone-400 font-bold focus:outline-none"
+                        >
+                          Cancel Form
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Tag / Category Badge *</label>
+                          <input
+                            type="text"
+                            required
+                            value={slideForm.category}
+                            onChange={(e) => setSlideForm({...slideForm, category: e.target.value})}
+                            placeholder="e.g. EXCLUSIVE SEASON EVENT"
+                            className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Main Heading / Title *</label>
+                          <input
+                            type="text"
+                            required
+                            value={slideForm.title}
+                            onChange={(e) => setSlideForm({...slideForm, title: e.target.value})}
+                            placeholder="e.g. Mid Year Sale"
+                            className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div>
+                          <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Subheading / Subtitle</label>
+                          <input
+                            type="text"
+                            value={slideForm.subtitle}
+                            onChange={(e) => setSlideForm({...slideForm, subtitle: e.target.value})}
+                            placeholder="e.g. 15 Until 30 June 2026"
+                            className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Primary Button CTA *</label>
+                          <input
+                            type="text"
+                            required
+                            value={slideForm.ctaText}
+                            onChange={(e) => setSlideForm({...slideForm, ctaText: e.target.value})}
+                            placeholder="e.g. EXPLORE SALE"
+                            className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Secondary Button CTA (Optional)</label>
+                          <input
+                            type="text"
+                            value={slideForm.subCtaText}
+                            onChange={(e) => setSlideForm({...slideForm, subCtaText: e.target.value})}
+                            placeholder="e.g. THE LOOKBOOK"
+                            className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Background Image (የማስታወቂያ ፎቶ) *</label>
+                        <input
+                          type="text"
+                          className="sr-only"
+                          required
+                          value={slideForm.imageUrl}
+                          readOnly
+                        />
+
+                        {/* Slide image drag & drop upload handle */}
+                        <div className="mt-3">
+                          <label className="block text-[9px] text-amber-800 font-black uppercase tracking-wider mb-1.5">
+                            Or Upload Local Photo directly:
+                          </label>
+                          <div 
+                            className="border-2 border-dashed border-stone-200 hover:border-amber-400 transition-colors bg-stone-50 rounded-xs p-4 text-center cursor-pointer relative"
+                            onDragOver={(e) => e.preventDefault()}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              const file = e.dataTransfer.files?.[0];
+                              if (file) {
+                                const reader = new FileReader();
+                                reader.onload = (event) => {
+                                  if (event.target?.result) {
+                                    setSlideForm({...slideForm, imageUrl: event.target.result as string});
+                                    triggerToast("📸 Local slide photo uploaded and converted successfully!");
+                                  }
+                                };
+                                reader.readAsDataURL(file);
+                              }
+                            }}
+                          >
+                            <input 
+                              type="file" 
+                              accept="image/*" 
+                              className="absolute inset-0 opacity-0 cursor-pointer" 
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                  const reader = new FileReader();
+                                  reader.onload = (event) => {
+                                    if (event.target?.result) {
+                                      setSlideForm({...slideForm, imageUrl: event.target.result as string});
+                                      triggerToast("📸 Local slide photo uploaded and converted successfully!");
+                                    }
+                                  };
+                                  reader.readAsDataURL(file);
+                                }
+                              }}
+                            />
+                            <div className="flex flex-col items-center justify-center space-y-1 font-sans">
+                              <Image className="text-stone-400" size={20} />
+                              <span className="text-[10px] font-bold text-stone-600">Drag & Drop Image here, or <span className="text-amber-800 underline">Browse files</span></span>
+                              <span className="text-[9px] text-stone-400">Recommended: High resolution horizontal landscape image</span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Bottom Prompts Note / Fine Print Details</label>
+                        <textarea
+                          rows={2}
+                          value={slideForm.note}
+                          onChange={(e) => setSlideForm({...slideForm, note: e.target.value})}
+                          placeholder="e.g. Enjoy 15% OFF all regular-priced abayas. Excludes linen material."
+                          className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold text-xs"
+                        />
+                      </div>
+
+                      <div className="flex items-center space-x-2 py-1 select-none">
+                        <input
+                          type="checkbox"
+                          id="slide-wax-seal"
+                          checked={slideForm.waxSeal}
+                          onChange={(e) => setSlideForm({...slideForm, waxSeal: e.target.checked})}
+                          className="w-4 h-4 text-stone-900 border-stone-300 rounded-xs focus:ring-stone-500"
+                        />
+                        <label htmlFor="slide-wax-seal" className="text-[10px] font-bold text-stone-700 uppercase tracking-wider cursor-pointer">
+                          Render Luxury Wax Seal Badge Over Image ("ORIGINAL EMBROIDERY")
+                        </label>
+                      </div>
+
+                      <div className="flex items-center space-x-3.5 border-t border-stone-100 pt-4">
+                        <button
+                          type="submit"
+                          className="bg-stone-900 hover:bg-stone-950 text-white font-heavy text-[10px] uppercase tracking-wider px-6 py-3 rounded-sm active:scale-98 transition-all focus:outline-none cursor-pointer"
+                        >
+                          {editingSlide ? 'Update Slide Info' : 'Publish Slide'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setIsAddingSlide(false); setEditingSlide(null); }}
+                          className="bg-stone-100 text-stone-700 hover:bg-stone-200 font-bold text-[10px] uppercase tracking-wider px-5 py-3 rounded-sm transition-all focus:outline-none"
+                        >
+                          Back
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    /* Slide list table view */
+                    <div className="space-y-4">
+                      {slides.length === 0 ? (
+                        <div className="border border-stone-250 rounded-xs p-10 text-center select-none bg-stone-100/35">
+                          <p className="text-stone-400 text-xs font-bold uppercase tracking-widest mb-1">No Slides Published Yet</p>
+                          <p className="text-stone-500 text-[10px]">Add slides to showcase seasonal sales, products or collections.</p>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                          {slides.map((slide, index) => (
+                            <div 
+                              key={slide.id} 
+                              className="bg-white border border-stone-200 rounded-xs overflow-hidden flex flex-col justify-between shadow-xs hover:shadow-sm transition-all"
+                            >
+                              <div className="relative h-44 bg-stone-100">
+                                <img 
+                                  src={slide.imageUrl} 
+                                  alt={slide.title} 
+                                  className="w-full h-full object-cover"
+                                  onError={(e) => {
+                                    (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=400&q=80';
+                                  }}
+                                  referrerPolicy="no-referrer"
+                                />
+                                <div className="absolute top-2.5 left-2.5 bg-stone-950 text-amber-100 text-[8px] font-black tracking-widest px-2 py-1 uppercase rounded-xs">
+                                  Slide #{index + 1}
+                                </div>
+                                {slide.waxSeal && (
+                                  <div className="absolute top-2.5 right-2.5 bg-red-800 text-amber-50 text-[8px] font-black tracking-wider px-2 py-1 uppercase rounded-xs">
+                                    Wax Seal Active
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="p-4 flex-1 flex flex-col justify-between text-left space-y-3 bg-stone-50/10">
+                                <div>
+                                  <div className="text-[9px] text-stone-400 font-extrabold uppercase tracking-widest">{slide.category}</div>
+                                  <h4 className="text-sm font-black text-stone-900 uppercase mt-0.5 tracking-tight">{slide.title}</h4>
+                                  {slide.subtitle && (
+                                    <div className="text-[10px] text-stone-500 font-bold mt-1 tracking-wide">{slide.subtitle}</div>
+                                  )}
+                                  {slide.note && (
+                                    <p className="text-[10px] text-stone-400 font-semibold mt-1.5 leading-snug">{slide.note}</p>
+                                  )}
+                                </div>
+
+                                <div className="pt-2.5 border-t border-stone-150 flex items-center justify-between">
+                                  <div className="flex items-center space-x-2">
+                                    <span className="text-[9px] font-bold text-stone-600 bg-stone-200/50 px-2.5 py-1 rounded-sm uppercase">
+                                      CTA: {slide.ctaText}
+                                    </span>
+                                    {slide.subCtaText && (
+                                      <span className="text-[9px] font-bold text-stone-500 bg-stone-200/30 px-2 py-1 rounded-sm uppercase">
+                                        Sub: {slide.subCtaText}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="flex items-center space-x-1.5">
+                                    <button
+                                      onClick={() => handleEditSlide(slide)}
+                                      className="text-stone-700 hover:text-stone-950 hover:bg-stone-200/60 font-black tracking-wider text-[10px] px-2.5 py-1.5 border border-stone-200 rounded-xs transition-all focus:outline-none uppercase bg-white cursor-pointer"
+                                      type="button"
+                                    >
+                                      Edit
+                                    </button>
+                                    <button
+                                      onClick={() => handleDeleteSlide(slide.id)}
+                                      className="text-red-700 hover:text-red-800 hover:bg-red-50 border border-transparent font-black tracking-wider text-[10px] px-2.5 py-1.5 rounded-xs transition-all focus:outline-none uppercase cursor-pointer"
+                                      type="button"
+                                    >
+                                      Remove
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ------ VIEW: CATEGORIES (CURATED COLLECTION CRUD) ------ */}
+              {activeTab === 'categories' && (
+                <div id="admin-categories-view" className="text-left font-sans text-xs">
+                  {/* Edit or Add mode Overlay form container */}
+                  {(isAddingCategory || editingCategory) ? (
+                    <form onSubmit={editingCategory ? handleSaveCategoryEdit : handleAddNewCategory} className="bg-white border border-stone-200 p-5 rounded-xs space-y-4 shadow-sm animate-fadeIn">
+                      <div className="flex justify-between items-center border-b border-stone-100 pb-2.5 mb-2">
+                        <span className="font-extrabold uppercase tracking-widest text-[11px] text-stone-900 flex items-center space-x-1.5">
+                          <Tag size={13} className="text-stone-500" />
+                          <span>{editingCategory ? `Edit Category: ${editingCategory.name}` : 'Create New Collection Segment'}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => { setIsAddingCategory(false); setEditingCategory(null); }}
+                          className="hover:text-stone-950 text-stone-400 font-bold focus:outline-none"
+                        >
+                          Cancel Form
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Category Unique ID / Slug *</label>
+                          <input
+                            type="text"
+                            required
+                            disabled={!!editingCategory}
+                            value={categoryForm.id}
+                            onChange={(e) => setCategoryForm({...categoryForm, id: e.target.value})}
+                            placeholder="e.g. plain-abayas (lowercase and hyphenated)"
+                            className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold disabled:bg-stone-50 disabled:text-stone-450"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">System/Catalog Name *</label>
+                          <input
+                            type="text"
+                            required
+                            value={categoryForm.name}
+                            onChange={(e) => setCategoryForm({...categoryForm, name: e.target.value})}
+                            placeholder="e.g. Plain Abayas"
+                            className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Display Title (Curated Collection Cover) *</label>
+                          <input
+                            type="text"
+                            required
+                            value={categoryForm.displayTitle}
+                            onChange={(e) => setCategoryForm({...categoryForm, displayTitle: e.target.value})}
+                            placeholder="e.g. Elegant Plain Abayas"
+                            className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Designs Available (Item Count Label) *</label>
+                          <input
+                            type="number"
+                            required
+                            min={0}
+                            value={categoryForm.itemCount}
+                            onChange={(e) => setCategoryForm({...categoryForm, itemCount: parseInt(e.target.value) || 0})}
+                            placeholder="e.g. 12"
+                            className="w-full p-2.5 border border-stone-200 rounded-sm focus:outline-none focus:border-stone-400 font-semibold"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-[10px] text-stone-500 font-bold uppercase tracking-wider mb-1">Cover Image (የካቴጎሪ ፎቶ) *</label>
+                        <input
+                          type="text"
+                          className="sr-only"
+                          required
+                          value={categoryForm.imageUrl}
+                          readOnly
+                        />
+
+                        {/* Category image upload handle */}
+                        <div className="mt-3">
+                          <label className="block text-[9px] text-amber-800 font-black uppercase tracking-wider mb-1.5">
+                            Or Upload Local Photo directly:
+                          </label>
+                          <div 
+                            className="border-2 border-dashed border-stone-200 hover:border-amber-400 transition-colors bg-stone-50 rounded-xs p-4 text-center cursor-pointer relative"
+                            onDragOver={(e) => e.preventDefault()}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              const file = e.dataTransfer.files?.[0];
+                              if (file) {
+                                const reader = new FileReader();
+                                reader.onload = (event) => {
+                                  if (event.target?.result) {
+                                    setCategoryForm({...categoryForm, imageUrl: event.target.result as string});
+                                    triggerToast("📸 Category image uploaded and converted!");
+                                  }
+                                };
+                                reader.readAsDataURL(file);
+                              }
+                            }}
+                          >
+                            <input 
+                              type="file" 
+                              accept="image/*" 
+                              className="absolute inset-0 opacity-0 cursor-pointer" 
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                  const reader = new FileReader();
+                                  reader.onload = (event) => {
+                                    if (event.target?.result) {
+                                      setCategoryForm({...categoryForm, imageUrl: event.target.result as string});
+                                      triggerToast("📸 Category image uploaded and converted!");
+                                    }
+                                  };
+                                  reader.readAsDataURL(file);
+                                }
+                              }}
+                            />
+                            <div className="flex flex-col items-center justify-center space-y-1 font-sans">
+                              <Image className="text-stone-400" size={20} />
+                              <span className="text-[10px] font-bold text-stone-600">Drag & Drop Image here, or <span className="text-amber-800 underline">Browse files</span></span>
+                              <span className="text-[9px] text-stone-400">Recommened vertical portrait crop ratio (4:5)</span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center space-x-3.5 border-t border-stone-100 pt-4">
+                        <button
+                          type="submit"
+                          className="bg-stone-900 hover:bg-stone-950 text-white font-heavy text-[10px] uppercase tracking-wider px-6 py-3 rounded-sm active:scale-98 transition-all focus:outline-none cursor-pointer"
+                        >
+                          {editingCategory ? 'Update Category' : 'Publish Category'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setIsAddingCategory(false); setEditingCategory(null); }}
+                          className="bg-stone-100 text-stone-700 hover:bg-stone-200 font-bold text-[10px] uppercase tracking-wider px-5 py-3 rounded-sm transition-all focus:outline-none"
+                        >
+                          Back
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    /* General Categories Grid List */
+                    <div className="space-y-4">
+                      {categories.length === 0 ? (
+                        <div className="border border-stone-250 rounded-xs p-10 text-center select-none bg-stone-100/35">
+                          <p className="text-stone-400 text-xs font-bold uppercase tracking-widest mb-1">No Categories Published</p>
+                          <p className="text-stone-500 text-[10px]">Add categories to show on the storefront catalog grid.</p>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                          {categories.map((cat, index) => (
+                            <div 
+                              key={`${cat.id}-${index}`} 
+                              className="bg-white border border-stone-200 rounded-sm overflow-hidden flex flex-col justify-between shadow-xs hover:shadow-sm transition-all"
+                            >
+                              <div className="relative aspect-[4/5] bg-stone-100 overflow-hidden">
+                                <img 
+                                  src={cat.imageUrl} 
+                                  alt={cat.name} 
+                                  className="w-full h-full object-cover"
+                                  onError={(e) => {
+                                    (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=400&q=80';
+                                  }}
+                                  referrerPolicy="no-referrer"
+                                />
+                                <div className="absolute top-2 left-2 bg-stone-950 text-white text-[8px] font-black px-2 py-0.5 uppercase tracking-wider rounded-xs select-none">
+                                  ID: {cat.id}
+                                </div>
+                                <div className="absolute bottom-2 left-2 bg-stone-900/90 text-amber-200 text-[8px] font-bold px-2 py-0.5 rounded-xs">
+                                  {cat.itemCount} Designs Cataloged
+                                </div>
+                              </div>
+
+                              <div className="p-3 text-left space-y-2">
+                                <div>
+                                  <h4 className="text-[11px] font-black text-stone-900 tracking-wider uppercase select-all leading-snug">{cat.displayTitle}</h4>
+                                  <p className="text-[9px] text-stone-400 font-extrabold uppercase tracking-widest mt-0.5">Catalog: {cat.name}</p>
+                                </div>
+
+                                <div className="pt-2 border-t border-stone-100 flex items-center justify-end space-x-1.5">
+                                  <button
+                                    onClick={() => handleEditCategory(cat)}
+                                    className="text-stone-700 hover:text-stone-950 hover:bg-stone-200/60 font-black tracking-wider text-[9px] px-2 py-1.5 border border-stone-200 rounded-xs transition-colors focus:outline-none uppercase bg-white cursor-pointer"
+                                    type="button"
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    onClick={() => handleDeleteCategory(cat.id)}
+                                    className="text-red-700 hover:text-red-800 hover:bg-red-50 border border-transparent font-black tracking-wider text-[9px] px-2 py-1.5 rounded-xs transition-colors focus:outline-none uppercase cursor-pointer"
+                                    type="button"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ------ VIEW: INSTAGRAM SHOPPABLE FEED HUB ------ */}
+              {activeTab === 'instagram' && (
+                <div id="admin-instagram-view" className="text-left font-sans text-xs space-y-6">
+                  
+                  {/* Part 1: API Configuration Settings */}
+                  <div className="bg-white border border-stone-200 p-5 rounded-xs shadow-xs space-y-4">
+                    <div className="border-b border-stone-100 pb-2.5">
+                      <h4 className="font-extrabold text-stone-900 text-sm uppercase tracking-wide flex items-center space-x-2">
+                        <Instagram size={16} className="text-[#ff4970]" />
+                        <span>Instagram Connection Settings</span>
+                      </h4>
+                      <p className="text-stone-400 text-[9px] mt-0.5">Define your account brand handle, and optionally link a Meta Graph API Access Token to stream live postings.</p>
+                    </div>
+
+                    <form 
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        onUpdateInstagramAccessToken(localAccessToken);
+                        onUpdateInstagramHandle(localHandle);
+                        triggerToast("⚡ Instagram feed integration settings updated!");
+                      }}
+                      className="grid grid-cols-1 md:grid-cols-2 gap-4"
+                    >
+                      <div className="space-y-1.5 text-left">
+                        <label className="block text-[9px] font-black text-stone-700 uppercase tracking-wider">Instagram Brand Handle *</label>
+                        <div className="flex rounded-sm border border-stone-250 bg-stone-50 overflow-hidden focus-within:ring-1 focus-within:ring-stone-400 focus-within:border-stone-400">
+                          <span className="bg-stone-100 text-stone-500 px-3 py-2 border-r border-stone-200 select-none text-[10px] font-bold">@</span>
+                          <input
+                            type="text"
+                            required
+                            value={localHandle}
+                            onChange={(e) => setLocalHandle(e.target.value)}
+                            className="flex-1 bg-white px-3 py-2 text-xs text-stone-850 font-semibold focus:outline-none"
+                            placeholder="hawletcollection"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5 text-left">
+                        <label className="block text-[9px] font-black text-stone-700 uppercase tracking-wider">Live Graph API Access Token (Optional)</label>
+                        <input
+                          type="password"
+                          value={localAccessToken}
+                          onChange={(e) => setLocalAccessToken(e.target.value)}
+                          className="w-full bg-white px-3 py-2 border border-stone-250 rounded-sm text-xs font-mono text-stone-850 focus:outline-none focus:border-stone-400"
+                          placeholder="IGQVJ............ (Leave blank to use static posts below)"
+                        />
+                      </div>
+
+                      <div className="col-span-1 md:col-span-2 flex justify-end">
+                        <button
+                          type="submit"
+                          className="bg-stone-950 hover:bg-stone-850 text-amber-100 text-[10px] font-black tracking-widest uppercase px-5 py-2.5 rounded-sm transition-all focus:outline-none active:scale-98 cursor-pointer border border-stone-950"
+                        >
+                          Save API Settings
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+
+                  {/* Part 2: Custom Posts list and CRUD Forms */}
+                  {(isAddingInstaPost || editingInstaPost) ? (
+                    <form 
+                      onSubmit={editingInstaPost ? handleSaveInstaPostEdit : handleAddNewInstaPost} 
+                      className="bg-white border border-stone-200 p-5 rounded-xs space-y-4 shadow-sm animate-fadeIn"
+                    >
+                      <div className="flex justify-between items-center border-b border-stone-100 pb-2.5 mb-2">
+                        <span className="font-extrabold uppercase tracking-widest text-[11px] text-stone-900 flex items-center space-x-1.5">
+                          <Plus size={13} className="text-[#ff4970]" />
+                          <span>{editingInstaPost ? "Update shoppable feed post" : "Add custom shoppable post"}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => { setIsAddingInstaPost(false); setEditingInstaPost(null); }}
+                          className="hover:text-stone-950 text-stone-400 font-bold focus:outline-none cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                        
+                        {/* Left Side fields */}
+                        <div className="space-y-3.5">
+                          <div>
+                            <label className="block text-[9px] text-stone-550 font-bold uppercase tracking-wider mb-1">Post Image (የኢንስታግራም ፎቶ) *</label>
+                            <input
+                              type="text"
+                              className="sr-only"
+                              required
+                              value={instaForm.imageUrl}
+                              readOnly
+                            />
+                          </div>
+
+                          {/* Post Image local upload with drag & drop */}
+                          <div>
+                            <label className="block text-[9px] text-amber-900 font-extrabold uppercase tracking-wider mb-1.5">
+                              Or Upload Post Photo directly:
+                            </label>
+                            <div 
+                              className="border-2 border-dashed border-stone-250 hover:border-[#ff4970] transition-colors bg-stone-50 rounded-xs p-5 text-center cursor-pointer relative"
+                              onDragOver={(e) => e.preventDefault()}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                const file = e.dataTransfer.files?.[0];
+                                if (file) {
+                                  const reader = new FileReader();
+                                  reader.onload = (event) => {
+                                    if (event.target?.result) {
+                                      setInstaForm({ ...instaForm, imageUrl: event.target.result as string });
+                                      triggerToast("📸 Post photo uploaded successfully!");
+                                    }
+                                  };
+                                  reader.readAsDataURL(file);
+                                }
+                              }}
+                            >
+                              <input 
+                                type="file" 
+                                accept="image/*" 
+                                className="absolute inset-0 opacity-0 cursor-pointer" 
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  if (file) {
+                                    const reader = new FileReader();
+                                    reader.onload = (event) => {
+                                      if (event.target?.result) {
+                                        setInstaForm({ ...instaForm, imageUrl: event.target.result as string });
+                                        triggerToast("📸 Post photo uploaded successfully!");
+                                      }
+                                    };
+                                    reader.readAsDataURL(file);
+                                  }
+                                }}
+                              />
+                              <div className="flex flex-col items-center justify-center space-y-1 font-sans">
+                                <Instagram className="text-stone-400" size={18} />
+                                <span className="text-[9.5px] font-bold text-stone-700">Drag & Drop Image or <span className="text-stone-900 underline">Browse files</span></span>
+                                <span className="text-[8px] text-stone-400">Perfect square (1:1 aspect ratio) preview</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-[9px] text-stone-550 font-bold uppercase tracking-wider mb-1">Instagram Post Permalink (URL)</label>
+                            <input
+                              type="url"
+                              value={instaForm.permalink}
+                              onChange={(e) => setInstaForm({ ...instaForm, permalink: e.target.value })}
+                              placeholder="https://instagram.com/p/..."
+                              className="w-full px-3 py-2 border border-stone-250 bg-stone-50 rounded-sm text-xs focus:outline-none focus:border-stone-400"
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-[9px] text-stone-550 font-bold uppercase tracking-wider mb-1">Simulated Likes</label>
+                              <input
+                                type="number"
+                                min="0"
+                                value={instaForm.likes}
+                                onChange={(e) => setInstaForm({ ...instaForm, likes: Number(e.target.value) })}
+                                className="w-full px-3 py-2 border border-stone-250 bg-stone-50 rounded-sm text-xs focus:outline-none focus:border-stone-400"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[9px] text-stone-550 font-bold uppercase tracking-wider mb-1">Simulated Comments</label>
+                              <input
+                                type="number"
+                                min="0"
+                                value={instaForm.comments}
+                                onChange={(e) => setInstaForm({ ...instaForm, comments: Number(e.target.value) })}
+                                className="w-full px-3 py-2 border border-stone-250 bg-stone-50 rounded-sm text-xs focus:outline-none focus:border-stone-400"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Right Side: Caption and Tagging Product selections */}
+                        <div className="space-y-4">
+                          <div>
+                            <label className="block text-[9px] text-stone-550 font-bold uppercase tracking-wider mb-1">Post Caption *</label>
+                            <textarea
+                              required
+                              rows={3}
+                              value={instaForm.caption}
+                              onChange={(e) => setInstaForm({ ...instaForm, caption: e.target.value })}
+                              placeholder="Write caption describing the look context..."
+                              className="w-full px-3 py-2 border border-stone-250 bg-stone-50 rounded-sm text-xs focus:outline-none focus:border-stone-400 font-sans"
+                            />
+                          </div>
+
+                          {/* Tag Product Selector checklist */}
+                          <div className="space-y-2">
+                            <label className="block text-[9px] text-stone-600 font-extrabold uppercase tracking-wide">
+                              👜 Shop the Look - Tag Boutique Pieces in this Image:
+                            </label>
+                            <p className="text-stone-400 text-[8.5px] -mt-1 leading-snug">Check products displayed in this photo. Customers can instantly click Quick View on the feed grid!</p>
+                            
+                            <div className="border border-stone-200 bg-stone-50 rounded-xs max-h-48 overflow-y-auto p-3.5 space-y-2">
+                              {products.length === 0 ? (
+                                <span className="text-[9.5px] text-stone-400 block text-center py-4 font-bold">No Products available to tag</span>
+                              ) : (
+                                products.map((prod, index) => {
+                                  const isChecked = instaForm.taggedProductIds.includes(prod.id);
+                                  return (
+                                    <label 
+                                      key={`${prod.id}-${index}`} 
+                                      className="flex items-center space-x-2.5 p-1.5 hover:bg-stone-150/60 transition-colors rounded-sm cursor-pointer text-left select-none"
+                                      id={`tag-label-${prod.id}`}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={isChecked}
+                                        onChange={() => {
+                                          if (isChecked) {
+                                            setInstaForm({
+                                              ...instaForm,
+                                              taggedProductIds: instaForm.taggedProductIds.filter(id => id !== prod.id)
+                                            });
+                                          } else {
+                                            setInstaForm({
+                                              ...instaForm,
+                                              taggedProductIds: [...instaForm.taggedProductIds, prod.id]
+                                            });
+                                          }
+                                        }}
+                                        className="h-3.5 w-3.5 border-stone-300 rounded-sm text-stone-900 focus:ring-stone-900 cursor-pointer"
+                                      />
+                                      <img
+                                        src={prod.imageUrl}
+                                        alt={prod.name}
+                                        className="w-7 h-9 object-cover rounded-xs border border-stone-100 shrink-0"
+                                        referrerPolicy="no-referrer"
+                                      />
+                                      <div className="-space-y-0.5">
+                                        <h5 className="text-[10px] font-black uppercase text-stone-900 line-clamp-1">{prod.name}</h5>
+                                        <span className="text-[8.5px] text-stone-400 font-bold">Category: {prod.category}</span>
+                                      </div>
+                                    </label>
+                                  );
+                                })
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                      </div>
+
+                      <div className="flex items-center space-x-3.5 border-t border-stone-100 pt-4">
+                        <button
+                          type="submit"
+                          className="bg-stone-900 hover:bg-stone-950 text-white font-heavy text-[10px] uppercase tracking-wider px-6 py-3 rounded-sm active:scale-98 transition-all focus:outline-none cursor-pointer"
+                        >
+                          {editingInstaPost ? "Update Post details" : "Publish to brand feed"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setIsAddingInstaPost(false); setEditingInstaPost(null); }}
+                          className="bg-stone-100 text-stone-700 hover:bg-stone-200 font-bold text-[10px] uppercase tracking-wider px-5 py-3 rounded-sm transition-all focus:outline-none cursor-pointer"
+                        >
+                          Back
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    /* Curated database list of custom grid posts */
+                    <div className="space-y-4">
+                      {instagramPosts.length === 0 ? (
+                        <div className="border border-stone-250 rounded-xs p-12 text-center select-none bg-stone-100/40">
+                          <p className="text-stone-400 text-xs font-bold uppercase tracking-widest mb-1">No Brand Catalog Posts</p>
+                          <p className="text-stone-500 text-[10px]">Create curated instagram posts to show in the storefront shoppable grid.</p>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4" id="admin-insta-collection-grid">
+                          {instagramPosts.map((post, index) => {
+                            const tagsCount = post.taggedProductIds?.length || 0;
+                            return (
+                              <div 
+                                key={`${post.id}-${index}`} 
+                                className="bg-white border border-stone-200 rounded-sm overflow-hidden flex flex-col justify-between shadow-xs hover:shadow-sm transition-all relative"
+                              >
+                                <div className="relative aspect-square bg-stone-100 overflow-hidden">
+                                  <img 
+                                    src={post.imageUrl} 
+                                    alt={post.caption} 
+                                    className="w-full h-full object-cover"
+                                    referrerPolicy="no-referrer"
+                                  />
+                                  <div className="absolute top-2 left-2 bg-stone-950/85 backdrop-blur-xs text-white text-[8px] font-black px-1.5 py-0.5 uppercase tracking-wider rounded-xs select-none">
+                                    Likes: {post.likes}
+                                  </div>
+
+                                  {tagsCount > 0 && (
+                                    <div className="absolute bottom-2 left-2 bg-stone-900/95 text-amber-200 text-[8.5px] font-bold px-2 py-0.5 rounded-xs">
+                                      👜 {tagsCount} Tagged Pieces
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="p-3 text-left space-y-1.5 flex-1 flex flex-col justify-between">
+                                  <p className="text-[9.5px] text-stone-600 line-clamp-3 leading-snug italic font-medium">
+                                    "{post.caption}"
+                                  </p>
+
+                                  <div className="pt-2 border-t border-stone-100 flex items-center justify-end space-x-1.5">
+                                    <button
+                                      onClick={() => handleEditInstaPost(post)}
+                                      className="text-stone-700 hover:text-stone-950 hover:bg-stone-250 font-black tracking-wider text-[8.5px] px-2.5 py-1.5 border border-stone-200 rounded-xs bg-white cursor-pointer select-none"
+                                      type="button"
+                                    >
+                                      Edit Look
+                                    </button>
+                                    <button
+                                      onClick={() => handleDeleteInstaPost(post.id)}
+                                      className="text-red-700 hover:text-red-800 hover:bg-red-50 border border-transparent font-black tracking-wider text-[8.5px] px-2.5 py-1.5 rounded-xs transition-colors cursor-pointer select-none"
+                                      type="button"
+                                    >
+                                      Remove
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                </div>
+              )}
+
+              {/* ------ VIEW: SUBSCRIBER MANAGEMENT ------ */}
+              {activeTab === 'subscribers' && (
+                <div id="admin-subscribers-view" className="text-left font-sans text-xs space-y-6 animate-fadeIn">
+                  {/* Overview Stats & Manual Registration form */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    {/* Stats Card */}
+                    <div className="bg-[#fffbfa] border border-[#ffccd5] p-5 rounded-md shadow-xs flex flex-col justify-between">
+                      <div>
+                        <span className="text-[10px] font-black text-[#ff4970] uppercase tracking-wider block mb-1">AUDIENCE INSIGHTS</span>
+                        <h4 className="text-xl font-black text-stone-900 uppercase tracking-tight">Active Mailing List</h4>
+                        <p className="text-stone-500 text-[11px] mt-1">These customers receive private notifications and newsletter campaigns.</p>
+                      </div>
+                      <div className="flex items-baseline gap-2 mt-4">
+                        <span className="text-4xl font-black text-[#ff4970] font-sans">{subscribers.length}</span>
+                        <span className="text-stone-400 text-[10px] font-bold uppercase tracking-widest">Registered Emails</span>
+                      </div>
+                    </div>
+
+                    {/* Manual Register Form */}
+                    <div className="bg-white border border-stone-200 p-5 rounded-md shadow-xs">
+                      <span className="text-[10px] font-black text-[#ff4970] uppercase tracking-wider block mb-1">MANUAL REGISTER</span>
+                      <h4 className="text-sm font-extrabold text-stone-900 uppercase tracking-wider mb-2">Subscribe customer email</h4>
+                      <p className="text-stone-500 text-[11px] mb-4">Manually subscribe a customer to the couture news family list.</p>
+
+                      <form onSubmit={handleAddSubscriberManually} className="flex gap-2">
+                        <div className="relative flex-1">
+                          <Mail size={13} className="text-[#ff4970] absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="email"
+                            required
+                            value={newSubEmail}
+                            onChange={(e) => setNewSubEmail(e.target.value)}
+                            placeholder="customer.email@domain.com"
+                            className="w-full text-xs font-semibold pl-9 pr-3 py-2.5 bg-stone-50 text-stone-900 border border-stone-200 hover:border-[#ff4970] focus:border-[#ff4970] rounded-sm focus:outline-none"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          className="bg-[#ff4970] hover:bg-[#e23b5f] text-white text-[10px] font-black tracking-widest uppercase px-5 py-2.5 rounded-sm transition-all duration-300 cursor-pointer border border-[#ff4970]"
+                        >
+                          REGISTER
+                        </button>
+                      </form>
+                    </div>
+                  </div>
+
+                  {/* Subscribers list table */}
+                  <div className="bg-white border border-stone-200 rounded-md overflow-hidden shadow-xs">
+                    <div className="p-4 border-b border-stone-100 flex justify-between items-center bg-stone-50/50">
+                      <span className="font-extrabold uppercase tracking-widest text-[11px] text-stone-800 flex items-center space-x-1.5">
+                        <Mail size={13} className="text-[#ff4970]" />
+                        <span>Mailing List Database</span>
+                      </span>
+                      {searchQuery && (
+                        <span className="text-[10px] text-stone-500 font-semibold">
+                          Found {subscribers.filter(e => e.toLowerCase().includes(searchQuery.toLowerCase())).length} matches
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full border-collapse text-left text-xs">
+                        <thead>
+                          <tr className="bg-stone-100 text-stone-600 font-bold uppercase tracking-wider border-b border-stone-200/60 text-[9px]">
+                            <th className="py-3 px-4">Customer Email</th>
+                            <th className="py-3 px-4">Mailing Class</th>
+                            <th className="py-3 px-4">Status</th>
+                            <th className="py-3 px-4 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-stone-100 font-medium">
+                          {(() => {
+                            const uniqueList = Array.from(new Set(subscribers.map(e => String(e).trim().toLowerCase()))) as string[];
+                            const filteredList = uniqueList.filter(email => email.includes(searchQuery.toLowerCase()));
+                            if (filteredList.length === 0) {
+                              return (
+                                <tr>
+                                  <td colSpan={4} className="py-12 text-center text-stone-400 font-bold uppercase tracking-widest bg-stone-50/20">
+                                    No subscribers found in database / ምንም ተመዝጋቢ አልተገኘም
+                                  </td>
+                                </tr>
+                              );
+                            }
+                            return filteredList.map((email, idx) => (
+                              <tr key={`${email}-${idx}`} className="hover:bg-[#fffbfb]/40 transition-colors">
+                                <td className="py-3 px-4 font-mono text-stone-800 font-bold text-xs">
+                                  {email}
+                                </td>
+                                <td className="py-3 px-4 text-stone-500 uppercase text-[10px] font-bold">
+                                  Private Couture Circle
+                                </td>
+                                <td className="py-3 px-4">
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-black tracking-wide uppercase bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                    ● Active
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4 text-right">
+                                  <button
+                                    onClick={() => handleDeleteSubscriber(email)}
+                                    className="text-red-700 hover:text-red-800 hover:bg-red-50 border border-transparent font-black tracking-wider text-[8.5px] px-2.5 py-1.5 rounded-xs transition-colors cursor-pointer select-none"
+                                    type="button"
+                                  >
+                                    Unsubscribe
+                                  </button>
+                                </td>
+                              </tr>
+                            ));
+                          })()}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+            </div>
+          </div>
+          )}
+        </motion.div>
+      </div>
+    </AnimatePresence>
+  );
+}

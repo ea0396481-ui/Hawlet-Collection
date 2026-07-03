@@ -1,0 +1,1121 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { Sparkles, SlidersHorizontal, ArrowUpDown, Heart, X, ShoppingBag, Grid, Eye, AlertCircle } from 'lucide-react';
+
+import { Product, CartItem, Review, BlogPost, HeroSlide, Category, InstagramPost } from './types';
+import { PRODUCTS, INITIAL_REVIEWS, RECENT_POSTS, CATEGORIES } from './data';
+import { TRANSLATIONS, Language } from './translations';
+
+import Navbar from './components/Navbar';
+import AnnouncementBar from './components/AnnouncementBar';
+import { observeAuthState, UserProfile } from './authService';
+import AuthModal from './components/AuthModal';
+import ValueProps from './components/ValueProps';
+import HeroCarousel from './components/HeroCarousel';
+import CategoriesGrid from './components/CategoriesGrid';
+import ProductCard from './components/ProductCard';
+import ProductQuickView from './components/ProductQuickView';
+import CartDrawer from './components/CartDrawer';
+import CheckoutModal from './components/CheckoutModal';
+import AboutSection from './components/AboutSection';
+import ReviewsSection from './components/ReviewsSection';
+import BlogSection from './components/BlogSection';
+import InstagramFeed from './components/InstagramFeed';
+import Newsletter from './components/Newsletter';
+import SubscribePopup from './components/SubscribePopup';
+import Footer from './components/Footer';
+import AdminPanelModal from './components/AdminPanelModal';
+
+export default function App() {
+  // --- Persistent Storage State Synchronizers ---
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    try {
+      const stored = localStorage.getItem('abayatopia_cart');
+      return stored ? JSON.parse(stored) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [wishlist, setWishlist] = useState<Product[]>(() => {
+    try {
+      const stored = localStorage.getItem('abayatopia_wishlist');
+      return stored ? JSON.parse(stored) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [reviews, setReviews] = useState<Review[]>(() => {
+    try {
+      const stored = localStorage.getItem('abayatopia_reviews');
+      return stored ? JSON.parse(stored) : INITIAL_REVIEWS;
+    } catch {
+      return INITIAL_REVIEWS;
+    }
+  });
+
+  const [productsList, setProductsList] = useState<Product[]>(() => {
+    try {
+      const stored = localStorage.getItem('abayatopia_products');
+      if (stored) {
+        const parsed = JSON.parse(stored) as Product[];
+        return parsed.map(p => {
+          const match = PRODUCTS.find(orig => orig.id === p.id);
+          return {
+            ...p,
+            quantity: p.quantity !== undefined ? p.quantity : (match?.quantity ?? 10)
+          };
+        });
+      }
+      return PRODUCTS;
+    } catch {
+      return PRODUCTS;
+    }
+  });
+
+  const [postsList, setPostsList] = useState<BlogPost[]>(() => {
+    try {
+      const stored = localStorage.getItem('abayatopia_posts');
+      return stored ? JSON.parse(stored) : RECENT_POSTS;
+    } catch {
+      return RECENT_POSTS;
+    }
+  });
+
+  const [slidesList, setSlidesList] = useState<HeroSlide[]>(() => {
+    try {
+      const stored = localStorage.getItem('abayatopia_slides');
+      if (stored) return JSON.parse(stored);
+    } catch (_) {}
+    return [
+      {
+        id: "slide-1",
+        category: "EXCLUSIVE SEASON EVENT",
+        subtitle: "15 Until 30 June 2026",
+        title: "Mid Year Sale",
+        ctaText: "EXPLORE SALE",
+        imageUrl: "https://images.unsplash.com/photo-1509631179647-0177331693ae?auto=format&fit=crop&w=1920&q=85",
+        note: "Enjoy 15% OFF all regular-priced abayas. Excludes linen material.",
+        waxSeal: true
+      },
+      {
+        id: "slide-2",
+        category: "NEW LAUNCH MATTERS",
+        subtitle: "One Pair, Years of Wear",
+        title: "The Earthbound Essence",
+        ctaText: "EXPLORE COLLECTION",
+        subCtaText: "THE LOOKBOOK",
+        imageUrl: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=1920&q=85",
+        note: "Tailored sustainably using our bespoke premium flax linen blends styled with love."
+      },
+      {
+        id: "slide-3",
+        category: "MAJESTIC DRAPE EXPERT",
+        subtitle: "Watercolour Fluid Silk & Airy Weaves",
+        title: "Ocean Breeze",
+        ctaText: "VIEW WATERCOLOUR",
+        imageUrl: "https://images.unsplash.com/photo-1621184455862-c163dfb30e0f?auto=format&fit=crop&w=1920&q=85",
+        note: "A spectacular celebration of flowing drapes, pastel watercolors, and majestic silhouettes."
+      }
+    ];
+  });
+
+  const [categoriesList, setCategoriesList] = useState<Category[]>(() => {
+    try {
+      const stored = localStorage.getItem('abayatopia_categories');
+      return stored ? JSON.parse(stored) : CATEGORIES;
+    } catch {
+      return CATEGORIES;
+    }
+  });
+
+  const [ordersList, setOrdersList] = useState<any[]>(() => {
+    try {
+      const stored = localStorage.getItem('abayatopia_orders');
+      if (stored) return JSON.parse(stored);
+      
+      return [
+        {
+          id: "AT-2026-891043",
+          fullName: "Fatima Mohammed",
+          email: "fatima.m@gmail.com",
+          phone: "+251 911 324 551",
+          address: "Bole Subcity, Kebele 12, Block 41",
+          city: "Addis Ababa",
+          paymentMethod: "telebirr",
+          totalAmount: 7617,
+          items: [{ name: "Amaani Embroidered Black Open Abaya", price: 7617, quantity: 1 }],
+          date: "2026-06-08",
+          status: "Delivered"
+        },
+        {
+          id: "AT-2026-118402",
+          fullName: "Mahlet Tesfaye",
+          email: "mahlet.tesfaye@yahoo.com",
+          phone: "+251 922 411 902",
+          address: "Megenagna, Ring Road Area",
+          city: "Addis Ababa",
+          paymentMethod: "cbe",
+          totalAmount: 17800,
+          items: [{ name: "Dilshah Embellished Mauve Open Abaya", price: 8900, quantity: 2 }],
+          date: "2026-06-09",
+          status: "Pending"
+        }
+      ];
+    } catch {
+      return [];
+    }
+  });
+
+  const [inquiriesList, setInquiriesList] = useState<any[]>(() => {
+    try {
+      const stored = localStorage.getItem('abayatopia_inquiries');
+      if (stored) return JSON.parse(stored);
+
+      return [
+        {
+          id: "msg-1",
+          name: "Selamawit Kebede",
+          email: "selam.kebede@mail.com",
+          message: "በጣም የሚያምሩ አልባሳት ናቸው! ርዝመት 54 ለሆነ ቁመት መቼ ነው የሚገኘው?",
+          date: "2026-06-07"
+        },
+        {
+          id: "msg-2",
+          name: "Rubina Akhtar",
+          email: "rubina.ak@gmail.com",
+          message: "Can we order the Watercolour Butterfly Abaya with customized silver embroidery details on the chest?",
+          date: "2026-06-09"
+        }
+      ];
+    } catch {
+      return [];
+    }
+  });
+
+  const [socialLinks, setSocialLinks] = useState<{ instagram: string; facebook: string; tiktok: string; imo?: string }>(() => {
+    try {
+      const stored = localStorage.getItem('abayatopia_socials');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed.instagram === "https://instagram.com/hawletcollection" || parsed.instagram?.includes("hawletcollection")) {
+          parsed.instagram = "https://www.instagram.com/reel/DS68o7DDUOG/?igsh=MTAwZWplZ2NubWN2YQ==";
+        }
+        if (parsed.facebook === "https://facebook.com/hawletcollection" || parsed.facebook?.includes("hawletcollection")) {
+          parsed.facebook = "https://www.facebook.com/share/r/1H81qaGfBg/";
+        }
+        if (parsed.tiktok === "https://tiktok.com/@hawletcollection" || parsed.tiktok?.includes("hawletcollection")) {
+          parsed.tiktok = "https://vm.tiktok.com/ZSCewesYF/";
+        }
+        if (!parsed.imo) {
+          parsed.imo = "";
+        }
+        return parsed;
+      }
+    } catch (_) {}
+    return {
+      instagram: "https://www.instagram.com/reel/DS68o7DDUOG/?igsh=MTAwZWplZ2NubWN2YQ==",
+      facebook: "https://www.facebook.com/share/r/1H81qaGfBg/",
+      tiktok: "https://vm.tiktok.com/ZSCewesYF/",
+      imo: ""
+    };
+  });
+
+  const [telegramRecipient, setTelegramRecipient] = useState<string>(() => {
+    try {
+      const stored = localStorage.getItem('abayatopia_telegram');
+      if (stored) return stored;
+    } catch (_) {}
+    return "meymunamohammed";
+  });
+
+  const [cbeAccount, setCbeAccount] = useState<string>(() => {
+    try {
+      const stored = localStorage.getItem('abayatopia_cbe');
+      if (stored) return stored;
+    } catch (_) {}
+    return "1000551234567";
+  });
+
+  const [telebirrNumber, setTelebirrNumber] = useState<string>(() => {
+    try {
+      const stored = localStorage.getItem('abayatopia_telebirr');
+      if (stored) return stored;
+    } catch (_) {}
+    return "0912345678";
+  });
+
+  const [instagramPosts, setInstagramPosts] = useState<InstagramPost[]>(() => {
+    try {
+      const stored = localStorage.getItem('abayatopia_instagram_posts');
+      if (stored) return JSON.parse(stored);
+    } catch (_) {}
+    return [
+      {
+        id: "insta-1",
+        imageUrl: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=800&q=85",
+        caption: "Our signature Amaani open abaya features custom floral calligraphy embroidery on the sleeve drape. Beautifully tailored using our premium medium-weight Zoom crepe, ideal for celebratory wearing. ✨ #modestfashion",
+        likes: 184,
+        comments: 24,
+        timestamp: new Date().toISOString(),
+        permalink: "https://www.instagram.com/p/C70_3R_is42/?igsh=MTAwZWplZ2NubWN2YQ==",
+        taggedProductIds: ["amaani-embroidered"]
+      },
+      {
+        id: "insta-2",
+        imageUrl: "https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&w=800&q=85",
+        caption: "Breathtaking hand-stitched crystal droplets across the shoulders of our Dilshah Embellished Mauve creation. Adding high-contrast sparkle and maximum drape weight. 🌿 #abaya #abayastyle",
+        likes: 142,
+        comments: 11,
+        timestamp: new Date().toISOString(),
+        permalink: "https://www.instagram.com/p/C76y3gRIs53/?igsh=MTAwZWplZ2NubWN2YQ==",
+        taggedProductIds: ["dilshah-embellished"]
+      },
+      {
+        id: "insta-3",
+        imageUrl: "https://images.unsplash.com/photo-1621184455862-c163dfb30e0f?auto=format&fit=crop&w=800&q=85",
+        caption: "Elegance defined. Our Sahara Embellished Closed Butterfly Abaya styled for a majestic silhouette and effortless modest grace. Now restocked in all sizes. 🐪✨ #abayacouture #sahara",
+        likes: 219,
+        comments: 31,
+        timestamp: new Date().toISOString(),
+        permalink: "https://www.instagram.com/p/C8Ar9r3Is64/?igsh=MTAwZWplZ2NubWN2YQ==",
+        taggedProductIds: ["sahara-embellished-closed"]
+      },
+      {
+        id: "insta-4",
+        imageUrl: "https://images.unsplash.com/photo-1609357605129-26f69add5d6e?auto=format&fit=crop&w=800&q=85",
+        caption: "Summer-breeze wearing. Our Denim Blue Soft Linen Mix Embroidered Butterfly offers comfortable fabric flow with structured sleeve crowns. Perfect for warm conditions! 🌾 #modestwear",
+        likes: 165,
+        comments: 17,
+        timestamp: new Date().toISOString(),
+        permalink: "https://www.instagram.com/p/C8G_3R_is75/?igsh=MTAwZWplZ2NubWN2YQ==",
+        taggedProductIds: ["denim-blue-linen"]
+      }
+    ];
+  });
+
+  const [instagramAccessToken, setInstagramAccessToken] = useState<string>(() => {
+    try {
+      const stored = localStorage.getItem('abayatopia_instagram_token');
+      if (stored) return stored;
+    } catch (_) {}
+    return "";
+  });
+
+  const [instagramHandle, setInstagramHandle] = useState<string>(() => {
+    try {
+      const stored = localStorage.getItem('abayatopia_instagram_handle');
+      if (stored) return stored;
+    } catch (_) {}
+    return "hawletcollection";
+  });
+
+  const [logoUrl, setLogoUrl] = useState<string>(() => {
+    try {
+      const stored = localStorage.getItem('abayatopia_logo_url');
+      if (stored) return stored;
+    } catch (_) {}
+    return "/src/assets/images/hawlet_new_logo_1782190913429.jpg";
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('abayatopia_logo_url', logoUrl);
+    } catch (_) {}
+  }, [logoUrl]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('abayatopia_socials', JSON.stringify(socialLinks));
+    } catch (_) {}
+  }, [socialLinks]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('abayatopia_telegram', telegramRecipient);
+    } catch (_) {}
+  }, [telegramRecipient]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('abayatopia_cbe', cbeAccount);
+    } catch (_) {}
+  }, [cbeAccount]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('abayatopia_telebirr', telebirrNumber);
+    } catch (_) {}
+  }, [telebirrNumber]);
+
+  // Keep state collections saved in localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem('abayatopia_cart', JSON.stringify(cart));
+    } catch (_) {}
+  }, [cart]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('abayatopia_wishlist', JSON.stringify(wishlist));
+    } catch (_) {}
+  }, [wishlist]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('abayatopia_reviews', JSON.stringify(reviews));
+    } catch (_) {}
+  }, [reviews]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('abayatopia_products', JSON.stringify(productsList));
+    } catch (_) {}
+  }, [productsList]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('abayatopia_posts', JSON.stringify(postsList));
+    } catch (_) {}
+  }, [postsList]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('abayatopia_orders', JSON.stringify(ordersList));
+    } catch (_) {}
+  }, [ordersList]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('abayatopia_inquiries', JSON.stringify(inquiriesList));
+    } catch (_) {}
+  }, [inquiriesList]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('abayatopia_slides', JSON.stringify(slidesList));
+    } catch (_) {}
+  }, [slidesList]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('abayatopia_categories', JSON.stringify(categoriesList));
+    } catch (_) {}
+  }, [categoriesList]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('abayatopia_instagram_posts', JSON.stringify(instagramPosts));
+    } catch (_) {}
+  }, [instagramPosts]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('abayatopia_instagram_token', instagramAccessToken);
+    } catch (_) {}
+  }, [instagramAccessToken]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('abayatopia_instagram_handle', instagramHandle);
+    } catch (_) {}
+  }, [instagramHandle]);
+
+  // --- Filter and Navigation State Controllers ---
+  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState('featured'); // 'featured' | 'price-low' | 'price-high' | 'rating'
+  
+  // Translation state
+  const [lang, setLang] = useState<Language>(() => {
+    try {
+      const stored = localStorage.getItem('abayatopia_lang');
+      return (stored === 'am' || stored === 'en') ? stored : 'en';
+    } catch {
+      return 'en';
+    }
+  });
+
+  const handleLanguageChange = (newLang: Language) => {
+    setLang(newLang);
+    try {
+      localStorage.setItem('abayatopia_lang', newLang);
+    } catch {}
+  };
+
+  // Dialog visibility controls
+  const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
+
+  // Check for product ID in URL to enable direct deep-linking when shared links are clicked
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const productIdParam = params.get('product');
+      if (productIdParam && productsList.length > 0) {
+        const matched = productsList.find(p => String(p.id) === String(productIdParam));
+        if (matched) {
+          setQuickViewProduct(matched);
+        }
+      }
+    } catch (_) {}
+  }, [productsList]);
+
+  const [cartOpen, setCartOpen] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [wishlistOpen, setWishlistOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+
+  // Authentication & Toast states
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const triggerToast = (msg: string) => {
+    setToastMsg(msg);
+  };
+
+  useEffect(() => {
+    const unsubscribe = observeAuthState((profile) => {
+      setCurrentUser(profile);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (toastMsg) {
+      const timer = setTimeout(() => {
+        setToastMsg(null);
+      }, 3500);
+      return () => clearTimeout(timer);
+    }
+  }, [toastMsg]);
+
+  // VIP Customer Lead Registration State (Prompt recurring 10s if closed until registered)
+  const [isRegistered, setIsRegistered] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('abayatopia_customer_registered') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [showRegModal, setShowRegModal] = useState<boolean>(false);
+  const [leadName, setLeadName] = useState('');
+  const [leadContact, setLeadContact] = useState('');
+
+  // Initial trigger after loading the boutique
+  useEffect(() => {
+    if (isRegistered) return;
+    const initialTimer = setTimeout(() => {
+      setShowRegModal(true);
+    }, 4000);
+    return () => clearTimeout(initialTimer);
+  }, [isRegistered]);
+
+  // Recurring 10 seconds trigger loop if dismissed without registering
+  useEffect(() => {
+    if (isRegistered || showRegModal) return;
+    const intervalTimer = setTimeout(() => {
+      setShowRegModal(true);
+    }, 10000); // 10000ms = 10s
+    return () => clearTimeout(intervalTimer);
+  }, [showRegModal, isRegistered]);
+
+  const handleRegisterLead = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!leadName.trim() || !leadContact.trim()) return;
+
+    try {
+      localStorage.setItem('abayatopia_customer_registered', 'true');
+      localStorage.setItem('abayatopia_registered_name', leadName);
+      localStorage.setItem('abayatopia_registered_contact', leadContact);
+      
+      // Auto register lead into staff inquiries lists for console management
+      const leadInquiry = {
+        id: `lead-${Date.now()}`,
+        name: leadName.trim(),
+        email: leadContact.includes('@') ? leadContact.trim() : "phone-subscriber",
+        message: `🌟 Registered VIP Customer. Preferred contact coordinates: ${leadContact.trim()}`,
+        date: new Date().toISOString().split('T')[0]
+      };
+      setInquiriesList(prev => [leadInquiry, ...prev]);
+    } catch (err) {}
+
+    setIsRegistered(true);
+    setShowRegModal(false);
+  };
+
+  // --- Event Action Handlers ---
+  const handleAddToCart = (product: Product, quantity: number, size: string, color: string) => {
+    const itemId = `${product.id}-${size}-${color}`;
+    setCart((prev) => {
+      const exists = prev.find((item) => item.id === itemId);
+      if (exists) {
+        return prev.map((item) =>
+          item.id === itemId ? { ...item, quantity: item.quantity + quantity } : item
+        );
+      } else {
+        return [...prev, { id: itemId, product, quantity, selectedSize: size, selectedColor: color }];
+      }
+    });
+  };
+
+  const handleAddToCartDirect = (product: Product) => {
+    // Choose default configurations instantly
+    const length = product.sizes[0] || "56";
+    const shade = product.colors[0] || "Black";
+    handleAddToCart(product, 1, length, shade);
+    setCartOpen(true);
+  };
+
+  const handleUpdateQty = (itemId: string, newQty: number) => {
+    if (newQty <= 0) {
+      handleRemoveItem(itemId);
+    } else {
+      setCart((prev) =>
+        prev.map((item) => (item.id === itemId ? { ...item, quantity: newQty } : item))
+      );
+    }
+  };
+
+  const handleRemoveItem = (itemId: string) => {
+    setCart((prev) => prev.filter((item) => item.id !== itemId));
+  };
+
+  const handleClearCart = () => {
+    setCart([]);
+  };
+
+  const handleToggleWishlist = (product: Product) => {
+    setWishlist((prev) => {
+      const exists = prev.find((item) => item.id === product.id);
+      if (exists) {
+        return prev.filter((item) => item.id !== product.id);
+      } else {
+        return [...prev, product];
+      }
+    });
+  };
+
+  const handleAddReview = (newReviewData: Omit<Review, "id" | "date">) => {
+    const formattedDate = new Date().toISOString().split('T')[0];
+    const newReview: Review = {
+      id: `rev-${Date.now()}`,
+      author: newReviewData.author,
+      rating: newReviewData.rating,
+      text: newReviewData.text,
+      productName: newReviewData.productName,
+      date: formattedDate
+    };
+    setReviews((prev) => [newReview, ...prev]);
+  };
+
+  // Scroll viewport down smoothly to requested visual anchors
+  const navigateToSection = (sectionId: string) => {
+    const el = document.getElementById(sectionId);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  // CTA button triggers Scroll & Selection mapping
+  const handleFeaturedCtaClick = (productId?: string) => {
+    if (productId) {
+      const matched = productsList.find((p) => p.id === productId);
+      if (matched) {
+        setQuickViewProduct(matched);
+      }
+    }
+    navigateToSection("products-catalog");
+  };
+
+  // --- Filtering products pipeline ---
+  const filteredProducts = productsList.filter((p) => {
+    const categoryMatch = selectedCategory === 'all' || p.category === selectedCategory;
+    const queryMatch =
+      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      p.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      p.features.some((f) => f.toLowerCase().includes(searchQuery.toLowerCase())) ||
+      (p.zoomMaterial && p.zoomMaterial.toLowerCase().includes(searchQuery.toLowerCase()));
+
+    return categoryMatch && queryMatch;
+  });
+
+  // --- Sorting products pipeline ---
+  const sortedProducts = [...filteredProducts].sort((a, b) => {
+    if (sortBy === 'price-low') {
+      return a.price - b.price;
+    }
+    if (sortBy === 'price-high') {
+      return b.price - a.price;
+    }
+    if (sortBy === 'rating') {
+      return b.rating - a.rating;
+    }
+    // 'featured' maintains default design index
+    return 0;
+  });
+
+  const cartTotalQty = cart.reduce((acc, item) => acc + item.quantity, 0);
+  const t = TRANSLATIONS[lang];
+
+  return (
+    <div className="min-h-screen flex flex-col bg-white text-stone-900 overflow-x-hidden selection:bg-amber-150 selection:text-stone-900" id="application-container">
+      {/* 1. Announcement notification header banner */}
+      <AnnouncementBar />
+
+      {/* 2. Brand navigation header options */}
+      <Navbar
+        cartCount={cartTotalQty}
+        wishlistCount={wishlist.length}
+        onOpenCart={() => setCartOpen(true)}
+        onOpenWishlist={() => setWishlistOpen(true)}
+        onSearchChange={setSearchQuery}
+        searchValue={searchQuery}
+        onCategorySelect={setSelectedCategory}
+        selectedCategory={selectedCategory}
+        onNavigateToSection={navigateToSection}
+        onOpenAdmin={() => setAdminOpen(true)}
+        lang={lang}
+        onLanguageChange={handleLanguageChange}
+        socialLinks={socialLinks}
+        logoUrl={logoUrl}
+        onOpenAuth={() => setAuthModalOpen(true)}
+        currentUser={currentUser}
+      />
+
+      {/* 3. Hero slide Carousel */}
+      <HeroCarousel onShopClick={handleFeaturedCtaClick} slides={slidesList} />
+
+      {/* 4. Horizontal quality promises / values propositions banner */}
+      <ValueProps />
+
+      {/* 5. Fine categories grid section */}
+      <CategoriesGrid
+        categories={categoriesList}
+        onCategorySelect={setSelectedCategory}
+        onNavigateToSection={navigateToSection}
+      />
+
+      {/* 6. Dynamic high-drape inventory Catalog */}
+      <section className="py-16 px-4 md:px-8 bg-sand-50 border-t border-[#ffb3c1]/20" id="products-catalog">
+        <div className="max-w-7xl mx-auto">
+          
+          {/* Header Row */}
+          <div className="flex flex-col md:flex-row md:items-end justify-between border-b border-stone-200 pb-5 mb-8 text-left select-none">
+            <div>
+              <span className="text-[10px] text-[#ff4970] font-black uppercase tracking-[0.25em] block mb-1">
+                {t.handpicked}
+              </span>
+              <h2 className="text-2xl md:text-3.5xl font-editorial italic font-light tracking-wide text-stone-900 uppercase">
+                {selectedCategory === 'all' ? t.newArrivals : selectedCategory.toUpperCase().replace('-', ' ')}
+              </h2>
+              <p className="text-stone-400 text-[10px] md:text-xs mt-1 uppercase font-bold tracking-wider">
+                {t.displaying} {sortedProducts.length} {t.piecesStyled}
+              </p>
+            </div>
+
+            {/* Controls Filters deck */}
+            <div className="flex items-center space-x-4 mt-6 md:mt-0 font-sans text-xs font-bold text-stone-700">
+              <div className="flex items-center space-x-2">
+                <SlidersHorizontal size={14} className="text-stone-400" />
+                <span className="uppercase tracking-wider text-[10px] text-stone-400">{t.sortBy}:</span>
+              </div>
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                className="border border-stone-200 hover:border-stone-300 rounded-sm bg-stone-50/50 hover:bg-white px-3 py-1.5 focus:outline-none transition-all"
+                id="catalog-sort-select"
+              >
+                <option value="featured">{t.featured}</option>
+                <option value="price-low">{t.priceLow}</option>
+                <option value="price-high">{t.priceHigh}</option>
+                <option value="rating">{t.rating}</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Empty state when no search query results */}
+          {sortedProducts.length === 0 ? (
+            <div className="py-16 text-center select-none bg-stone-50 border border-stone-200/50 rounded-sm" id="catalog-empty-view">
+              <AlertCircle size={36} className="text-stone-400 mx-auto mb-3 stroke-1" />
+              <h4 className="text-sm font-black uppercase tracking-wider text-stone-850 mb-1">
+                {t.noProducts}
+              </h4>
+              <p className="text-xs text-stone-500 max-w-sm mx-auto leading-relaxed mb-4">
+                {t.tryReset}
+              </p>
+              <button
+                onClick={() => { setSearchQuery(''); setSelectedCategory('all'); }}
+                className="border border-stone-900 hover:bg-stone-900 hover:text-white text-stone-950 px-6 py-2.5 text-[11px] font-bold uppercase tracking-widest rounded-sm transition-all focus:outline-none"
+                id="reset-catalog-btn"
+              >
+                Reset Search Filters
+              </button>
+            </div>
+          ) : (
+            /* Layout Grid Loop of Products */
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6 lg:gap-8" id="catalog-grid-loop">
+              {sortedProducts.map((product, idx) => (
+                <ProductCard
+                  key={`${product.id}-${idx}`}
+                  product={product}
+                  onQuickView={setQuickViewProduct}
+                  onAddToCartDirect={handleAddToCartDirect}
+                  onToggleWishlist={handleToggleWishlist}
+                  isWishlisted={wishlist.some((item) => item.id === product.id)}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 7. Classic narrative/about section */}
+      <AboutSection />
+
+      {/* 8. Customers reviews Slider / builder */}
+      <ReviewsSection
+        reviews={reviews}
+        products={productsList}
+        onAddReview={handleAddReview}
+      />
+
+      {/* 9. Editorial guides and blogs column */}
+      <BlogSection posts={postsList} />
+
+      {/* 9.5 Brand's Shoppable Instagram Feed */}
+      <InstagramFeed
+        products={productsList}
+        onQuickView={setQuickViewProduct}
+        language={lang}
+        instagramPosts={instagramPosts}
+        instagramAccessToken={instagramAccessToken}
+        instagramHandle={instagramHandle}
+        instagramUrl={socialLinks.instagram}
+      />
+
+      {/* 10. bottom Email news register card */}
+      <Newsletter />
+      <SubscribePopup />
+
+      {/* 11. Complete coordinates footer */}
+      <Footer
+        onMessageSent={(newInquiry) => {
+          setInquiriesList(prev => [newInquiry, ...prev]);
+        }}
+        socialLinks={socialLinks}
+      />
+
+      {/* --- FLOATING OVERLAY DIALOGS --- */}
+
+      {/* A. Slider Cart sidebar Drawer drawer */}
+      <CartDrawer
+        isOpen={cartOpen}
+        onClose={() => setCartOpen(false)}
+        cartItems={cart}
+        onUpdateQty={handleUpdateQty}
+        onRemoveItem={handleRemoveItem}
+        onCheckout={() => {
+          setCartOpen(false);
+          setCheckoutOpen(true);
+        }}
+      />
+
+      {/* B. Multi-step checkout system */}
+      <CheckoutModal
+        isOpen={checkoutOpen}
+        onClose={() => setCheckoutOpen(false)}
+        cartItems={cart}
+        onClearCart={handleClearCart}
+        telegramRecipient={telegramRecipient}
+        onUpdateTelegramRecipient={setTelegramRecipient}
+        cbeAccount={cbeAccount}
+        telebirrNumber={telebirrNumber}
+        onOrderCreated={(newOrder) => {
+          setOrdersList(prev => [newOrder, ...prev]);
+        }}
+      />
+
+      {/* Admin Panel Modal */}
+      <AdminPanelModal
+        isOpen={adminOpen}
+        onClose={() => setAdminOpen(false)}
+        products={productsList}
+        onUpdateProducts={setProductsList}
+        reviews={reviews}
+        onUpdateReviews={setReviews}
+        posts={postsList}
+        onUpdatePosts={setPostsList}
+        orders={ordersList}
+        onUpdateOrders={setOrdersList}
+        inquiries={inquiriesList}
+        onUpdateInquiries={setInquiriesList}
+        socialLinks={socialLinks}
+        onUpdateSocialLinks={setSocialLinks}
+        telegramRecipient={telegramRecipient}
+        onUpdateTelegramRecipient={setTelegramRecipient}
+        cbeAccount={cbeAccount}
+        onUpdateCbeAccount={setCbeAccount}
+        telebirrNumber={telebirrNumber}
+        onUpdateTelebirrNumber={setTelebirrNumber}
+        slides={slidesList}
+        onUpdateSlides={setSlidesList}
+        categories={categoriesList}
+        onUpdateCategories={setCategoriesList}
+        instagramPosts={instagramPosts}
+        onUpdateInstagramPosts={setInstagramPosts}
+        instagramAccessToken={instagramAccessToken}
+        onUpdateInstagramAccessToken={setInstagramAccessToken}
+        instagramHandle={instagramHandle}
+        onUpdateInstagramHandle={setInstagramHandle}
+        logoUrl={logoUrl}
+        onUpdateLogoUrl={setLogoUrl}
+      />
+
+      {/* Auth Modal */}
+      <AuthModal
+        isOpen={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        currentUser={currentUser}
+        onOpenAdmin={() => {
+          setAuthModalOpen(false);
+          setAdminOpen(true);
+        }}
+        triggerToast={triggerToast}
+      />
+
+      {/* Custom Global Toast Alert */}
+      <AnimatePresence>
+        {toastMsg && (
+          <motion.div
+            initial={{ opacity: 0, y: 50, scale: 0.9 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 20, scale: 0.9 }}
+            className="fixed bottom-6 right-6 z-100 bg-stone-900 text-white px-5 py-3 rounded-sm shadow-xl flex items-center space-x-3 border border-stone-800 text-xs font-semibold max-w-sm"
+          >
+            <Sparkles size={16} className="text-amber-400 shrink-0 animate-pulse" />
+            <span>{toastMsg}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* C. Dynamic detailed zoom Dialog popup */}
+      <ProductQuickView
+        product={quickViewProduct}
+        onClose={() => setQuickViewProduct(null)}
+        onAddToCart={handleAddToCart}
+      />
+
+      {/* D. Elegant Wishlst Manager Side Dialog sheet */}
+      <AnimatePresence>
+        {wishlistOpen && (
+          <div className="fixed inset-0 z-50 overflow-hidden font-sans">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setWishlistOpen(false)}
+              className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs"
+              id="wishlist-backdrop"
+            />
+
+            <div className="fixed inset-y-0 right-0 max-w-full flex pl-10">
+              <motion.div
+                initial={{ x: "100%" }}
+                animate={{ x: 0 }}
+                exit={{ x: "100%" }}
+                transition={{ type: "spring", damping: 30, stiffness: 280 }}
+                className="w-screen max-w-md bg-white shadow-2xl flex flex-col h-full border-l border-stone-200"
+                id="wishlist-side-panel"
+              >
+                {/* Header */}
+                <div className="px-6 py-5 border-b border-stone-100 flex justify-between items-center bg-stone-50 select-none">
+                  <div className="flex items-center space-x-2">
+                    <Heart size={18} fill="currentColor" className="text-red-500" />
+                    <h2 className="text-sm font-black tracking-widest text-stone-900 uppercase">
+                      My Wishlist List ({wishlist.length})
+                    </h2>
+                  </div>
+                  <button
+                    onClick={() => setWishlistOpen(false)}
+                    className="p-1 px-1.5 rounded-full hover:bg-stone-200 hover:text-stone-950 text-stone-500 transition-colors focus:outline-none"
+                    aria-label="Close wishlist dialog"
+                    id="wishlist-drawer-closer"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+
+                {/* Body loop list scroll */}
+                <div className="flex-1 overflow-y-auto py-5 px-6">
+                  {wishlist.length === 0 ? (
+                    <div className="h-full flex flex-col justify-center items-center text-center py-10 select-none">
+                      <div className="w-16 h-16 rounded-full bg-neutral-100 flex items-center justify-center border border-stone-200/50 mb-4 text-stone-400">
+                        <Heart size={24} className="stroke-1" />
+                      </div>
+                      <h3 className="text-stone-800 font-extrabold text-sm tracking-wider uppercase mb-1">
+                        Your Wishlist is Empty
+                      </h3>
+                      <p className="text-stone-500 text-xs max-w-xs leading-relaxed">
+                        Tap any heart icon displayed next to our abayas to bookmark your desired pieces here.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {wishlist.map((item, idx) => (
+                        <div
+                          key={`${item.id}-${idx}`}
+                          className="flex py-3.5 border-b border-stone-100 justify-between items-center text-left"
+                          id={`wish-item-${item.id}`}
+                        >
+                          <div className="flex items-center">
+                            {/* photo */}
+                            <div className="h-16 w-12 shrink-0 border border-stone-100 bg-stone-50 rounded-xs overflow-hidden">
+                              <img src={item.imageUrl} alt={item.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                            </div>
+                            <div className="ml-3 font-sans">
+                              <h4 className="text-xs font-bold text-stone-900 line-clamp-1 pr-1">{item.name}</h4>
+                              <span className="block text-[10px] text-stone-400 font-extrabold uppercase mt-0.5">Br {item.price.toLocaleString('en-US')}</span>
+                            </div>
+                          </div>
+
+                          <div className="flex space-x-2 shrink-0 ml-2">
+                            <button
+                              onClick={() => {
+                                handleAddToCartDirect(item);
+                                setWishlistOpen(false);
+                              }}
+                              className="bg-stone-950 hover:bg-stone-850 text-white text-[9px] font-bold tracking-widest uppercase px-3.5 py-2.5 rounded-xs shadow-sm transition-all focus:outline-none"
+                              id={`wish-buy-btn-${item.id}`}
+                            >
+                              BUY NOW
+                            </button>
+                            <button
+                              onClick={() => handleToggleWishlist(item)}
+                              className="p-2 border border-stone-200 text-stone-400 hover:text-red-500 hover:border-red-100 rounded-sm hover:bg-red-50/50 transition-colors focus:outline-none"
+                              title="Delete design"
+                              aria-label={`Remove ${item.name} from wishlist`}
+                              id={`wish-remove-btn-${item.id}`}
+                            >
+                              <X size={13} />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-6 bg-stone-50 border-t border-stone-100">
+                  <button
+                    onClick={() => {
+                      setWishlistOpen(false);
+                      navigateToSection("products-catalog");
+                    }}
+                    className="w-full text-xs font-black tracking-widest uppercase py-3 border border-stone-950 text-stone-950 hover:bg-stone-950 hover:text-white transition-all duration-150 rounded-sm focus:outline-none"
+                    id="wishlist-continue-btn"
+                  >
+                    View Boutique Catalog
+                  </button>
+                </div>
+              </motion.div>
+            </div>
+          </div>
+        )}
+
+        {/* Recurring Lead subscription modal popup */}
+        {showRegModal && !isRegistered && (
+          <div className="fixed inset-0 z-55 flex items-center justify-center p-4 font-sans select-none" id="lead-subscription-popup">
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 bg-stone-950/70 backdrop-blur-xs" 
+              onClick={() => setShowRegModal(false)} 
+            />
+            
+            <motion.div 
+              initial={{ scale: 0.93, y: 15, opacity: 0 }}
+              animate={{ scale: 1, y: 0, opacity: 1 }}
+              exit={{ scale: 0.93, y: 15, opacity: 0 }}
+              transition={{ type: "spring", duration: 0.5 }}
+              className="relative w-full max-w-md bg-stone-900 border border-stone-800 text-white rounded-xs overflow-hidden shadow-2xl p-6 sm:p-8 text-center"
+            >
+              {/* Dismiss close button */}
+              <button 
+                onClick={() => setShowRegModal(false)}
+                className="absolute right-4.5 top-4.5 text-stone-400 hover:text-white p-1 hover:bg-stone-800 rounded-full transition-all focus:outline-none cursor-pointer"
+                title={t.remindLater}
+                id="close-lead-popup"
+              >
+                <X size={16} />
+              </button>
+
+              <div className="mb-6 mt-1 flex flex-col items-center">
+                <div className="w-11 h-11 bg-amber-500/10 text-amber-500 rounded-full border border-amber-500/20 flex items-center justify-center mb-3">
+                  <Sparkles size={18} className="animate-pulse" />
+                </div>
+                <h3 className="text-sm font-black uppercase tracking-[0.2em] text-amber-100">
+                  {t.signUpTitle}
+                </h3>
+                <p className="text-[10px] text-stone-400 font-semibold tracking-wider uppercase mt-2 leading-relaxed max-w-xs">
+                  {t.signUpSub}
+                </p>
+              </div>
+
+              <form onSubmit={handleRegisterLead} className="space-y-4 text-left">
+                <div>
+                  <label className="block text-[9px] text-stone-400 font-black uppercase tracking-widest mb-1.5">
+                    {t.fullName} *
+                  </label>
+                  <input 
+                    type="text"
+                    required
+                    value={leadName}
+                    onChange={(e) => setLeadName(e.target.value)}
+                    placeholder="e.g. Fatima Mohammed"
+                    className="w-full bg-stone-950 border border-stone-850 hover:border-stone-700 focus:border-amber-500 focus:outline-none rounded-xs p-3 text-xs text-white placeholder:text-stone-700 font-semibold transition-all"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[9px] text-stone-400 font-black uppercase tracking-widest mb-1.5">
+                    {t.emailOrPhone} *
+                  </label>
+                  <input 
+                    type="text"
+                    required
+                    value={leadContact}
+                    onChange={(e) => setLeadContact(e.target.value)}
+                    placeholder="e.g. +251 911 234 567"
+                    className="w-full bg-stone-950 border border-stone-850 hover:border-stone-700 focus:border-amber-500 focus:outline-none rounded-xs p-3 text-xs text-white placeholder:text-stone-700 font-semibold transition-all"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full bg-amber-500 text-stone-950 hover:bg-amber-400 font-black tracking-widest text-[10px] uppercase py-3 rounded-sm transition-all shadow-md focus:outline-none cursor-pointer mt-2"
+                >
+                  {t.registerBtn}
+                </button>
+              </form>
+
+              <div className="mt-5 pt-4 border-t border-stone-800/60 flex items-center justify-between text-[9px] text-stone-500 font-bold uppercase tracking-wider">
+                <span>⚡ PRIVACY GUARANTEED</span>
+                <span className="text-amber-500 cursor-pointer hover:underline" onClick={() => setShowRegModal(false)}>
+                  {t.remindLater}
+                </span>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

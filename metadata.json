@@ -1,0 +1,6 @@
+{
+  "name": "AbayaTopia Modest Fashion",
+  "description": "An elegant, premium e-commerce boutique for modern high-quality abayas, modest dresses, hijabs, and traditional attire, featuring high clothing craft, interactive shopping cart, secure checkout, and client styling options.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <script>
+      // Prevent crash when third-party libraries try to modify window.fetch in the sandboxed preview iframe
+      (function() {
+        try {
+          if (typeof window !== 'undefined' && window.fetch) {
+            var originalFetch = window.fetch;
+            var customFetch = originalFetch;
+            Object.defineProperty(window, 'fetch', {
+              configurable: true,
+              enumerable: true,
+              get: function() {
+                return customFetch;
+              },
+              set: function(val) {
+                customFetch = val;
+              }
+            });
+          }
+        } catch (e) {
+          console.warn("fetch patch failed:", e);
+        }
+      })();
+    </script>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hawlet Collection | Premium Abayas & Modest couture</title>
+    <meta name="description" content="Discover Hawlet Collection's elegant, high-quality, handcrafted abayas, modest dresses, and couture designed in Addis Ababa, Ethiopia. Experience premium fabrics and custom tailoring." />
+    <meta name="keywords" content="abaya, modest wear, ethiopian modest fashion, modest dress, hawlet collection, designer abayas, addis ababa fashion, islamic wear" />
+    <meta name="author" content="Hawlet Collection" />
+    
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://hawlet-collection.vercel.app/" />
+    <meta property="og:title" content="Hawlet Collection | Premium Abayas & Modest couture" />
+    <meta property="og:description" content="Discover elegant, high-quality, handcrafted abayas and modest dresses designed with high clothing craft in Addis Ababa." />
+    <meta property="og:image" content="/src/assets/images/hawlet_new_logo_1782190913429.jpg" />
+
+    <!-- Twitter -->
+    <meta property="twitter:card" content="summary_large_image" />
+    <meta property="twitter:title" content="Hawlet Collection | Premium Abayas & Modest couture" />
+    <meta property="twitter:description" content="Discover elegant, high-quality, handcrafted abayas and modest dresses designed with high clothing craft in Addis Ababa." />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+
