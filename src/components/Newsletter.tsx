@@ -5,26 +5,25 @@
 
 import React, { useState } from 'react';
 import { Mail, Check, Sparkles } from 'lucide-react';
+import { saveSubscriber } from '../firestoreService';
 
 export default function Newsletter() {
   const [email, setEmail] = useState('');
   const [subscribed, setSubscribed] = useState(false);
 
-  const handleSubscribe = (e: React.FormEvent) => {
+  const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim()) return;
+    const cleanEmail = email.trim();
+    if (!cleanEmail) return;
 
-    // Add to subscribers list in localStorage
     try {
-      const saved = localStorage.getItem('fustaann_subscribers');
-      const list = saved ? JSON.parse(saved) : [];
-      if (!list.includes(email.trim().toLowerCase())) {
-        list.push(email.trim().toLowerCase());
-        localStorage.setItem('fustaann_subscribers', JSON.stringify(list));
-      }
+      // Persist to Cloud Firestore (required for multi-device sync)
+      await saveSubscriber(cleanEmail);
+
+      // Set local UI flags to prevent repetitive prompts
       localStorage.setItem('fustaann_has_subscribed', 'true');
     } catch (err) {
-      console.error(err);
+      console.error("Failed to save subscriber to Firestore:", err);
     }
 
     setSubscribed(true);

@@ -10,16 +10,16 @@ import {
   FileText, MessageSquare, Tag, Image, Check, AlertCircle, 
   Search, SlidersHorizontal, DollarSign, Calendar, Lock, Instagram, Mail,
   LayoutDashboard, Percent, Settings, Activity, ShieldAlert, Bell,
-  Warehouse, Copy, Download, Upload, Shield, Heart, Layers, Globe, Languages
+  Warehouse, Copy, Download, Upload, Shield, Heart, Layers, Globe, Languages, Link
 } from 'lucide-react';
 import { 
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, 
   ResponsiveContainer, BarChart, Bar, Cell, PieChart, Pie, Legend, LineChart, Line 
 } from 'recharts';
 import { Product, Review, BlogPost, HeroSlide, Category, InstagramPost } from '../types';
-import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc, onSnapshot, addDoc } from 'firebase/firestore';
 import { db, auth } from '../firebaseConfig';
-import { UserProfile } from '../authService';
+import { UserProfile, loginWithGoogle, loginWithEmail, logoutUser } from '../authService';
 import { getCloudinaryConfig, saveCloudinaryConfig, uploadImageToCloudinary } from '../cloudinaryService';
 
 interface ClientOrder {
@@ -117,8 +117,6 @@ export default function AdminPanelModal({
   logoUrl,
   onUpdateLogoUrl
 }: AdminPanelModalProps) {
-  if (!isOpen) return null;
-
   const [authenticated, setAuthenticated] = useState<boolean>(() => {
     try {
       return sessionStorage.getItem('abayatopia_admin_authed') === 'true';
@@ -126,6 +124,15 @@ export default function AdminPanelModal({
       return false;
     }
   });
+  const [fbUser, setFbUser] = useState(() => auth.currentUser);
+
+  React.useEffect(() => {
+    const unsubAuth = auth.onAuthStateChanged((user) => {
+      setFbUser(user);
+    });
+    return () => unsubAuth();
+  }, []);
+
   const [passwordInput, setPasswordInput] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -295,35 +302,37 @@ export default function AdminPanelModal({
   };
 
   React.useEffect(() => {
-    if (isOpen) {
-      if (authenticated) {
-        fetchFirebaseUsers();
+    if (isOpen && authenticated) {
+      fetchFirebaseUsers();
+      
+      // Real-time subscribers collection subscriber
+      if (!fbUser) {
+        console.warn("Skipping subscribers subscription: not authenticated in Firebase.");
+        return;
       }
-      try {
-        const stored = localStorage.getItem('fustaann_subscribers');
-        if (stored) {
-          setSubscribers(JSON.parse(stored));
-        } else {
-          const defaults = ['customer1@gmail.com', 'vip.buyer@yahoo.com', 'modest.style@boutique.et'];
-          localStorage.setItem('fustaann_subscribers', JSON.stringify(defaults));
-          setSubscribers(defaults);
-        }
-      } catch (err) {
-        console.error(err);
-      }
+
+      const unsub = onSnapshot(collection(db, "subscribers"), (snap) => {
+        const emails = snap.docs.map(doc => doc.data().email).filter(Boolean);
+        setSubscribers(emails);
+      }, (err) => {
+        console.warn("Subscribers sync error:", err.message || err);
+      });
+
+      return () => unsub();
     }
-  }, [isOpen, authenticated]);
+  }, [isOpen, authenticated, fbUser]);
 
   const handleDeleteSubscriber = (emailToDelete: string) => {
     if (window.confirm(`Are you sure you want to delete subscriber ${emailToDelete}?`)) {
-      const updated = subscribers.filter(email => email !== emailToDelete);
-      setSubscribers(updated);
-      try {
-        localStorage.setItem('fustaann_subscribers', JSON.stringify(updated));
-        triggerToast("🗑️ Subscriber deleted successfully!");
-      } catch (err) {
-        console.error(err);
-      }
+      const subId = emailToDelete.replace(/[.@]/g, '_');
+      deleteDoc(doc(db, "subscribers", subId))
+        .then(() => {
+          triggerToast("🗑️ Subscriber deleted successfully!");
+        })
+        .catch(err => {
+          console.error("Delete subscriber error:", err);
+          triggerToast("❌ Failed to delete subscriber.");
+        });
     }
   };
 
@@ -335,15 +344,19 @@ export default function AdminPanelModal({
       triggerToast("⚠️ Email is already subscribed!");
       return;
     }
-    const updated = [...subscribers, cleanEmail];
-    setSubscribers(updated);
-    try {
-      localStorage.setItem('fustaann_subscribers', JSON.stringify(updated));
-      setNewSubEmail('');
-      triggerToast("✨ New subscriber registered successfully!");
-    } catch (err) {
-      console.error(err);
-    }
+    const subId = cleanEmail.replace(/[.@]/g, '_');
+    setDoc(doc(db, "subscribers", subId), {
+      email: cleanEmail,
+      subscribedAt: new Date().toISOString()
+    })
+      .then(() => {
+        setNewSubEmail('');
+        triggerToast("✨ New subscriber registered successfully!");
+      })
+      .catch(err => {
+        console.error("Add subscriber error:", err);
+        triggerToast("❌ Failed to register subscriber.");
+      });
   };
 
   const triggerToast = (msg: string) => {
@@ -431,11 +444,19 @@ export default function AdminPanelModal({
           if (parsed.products) onUpdateProducts(parsed.products);
           if (parsed.orders) onUpdateOrders(parsed.orders);
           if (parsed.categories) onUpdateCategories(parsed.categories);
-          if (parsed.coupons) setCoupons(parsed.coupons);
-          if (parsed.storeSettings) setStoreSettings(parsed.storeSettings);
+          if (parsed.coupons) {
+            parsed.coupons.forEach((cp: any) => {
+              setDoc(doc(db, "coupons", cp.id), cp).catch(err => console.error(err));
+            });
+          }
+          if (parsed.storeSettings) {
+            setDoc(doc(db, "settings", "store_config"), parsed.storeSettings).catch(err => console.error(err));
+          }
           if (parsed.subscribers) {
-            setSubscribers(parsed.subscribers);
-            localStorage.setItem('fustaann_subscribers', JSON.stringify(parsed.subscribers));
+            parsed.subscribers.forEach((email: string) => {
+              const subId = email.replace(/[.@]/g, '_');
+              setDoc(doc(db, "subscribers", subId), { email, subscribedAt: new Date().toISOString() }).catch(err => console.error(err));
+            });
           }
           addLog("Imported and restored system database backup", "System");
           triggerToast("✅ Database restored successfully!");
@@ -457,24 +478,20 @@ export default function AdminPanelModal({
     usedCount: number;
     status: 'active' | 'expired' | 'disabled';
   }
-  const [coupons, setCoupons] = useState<Coupon[]>(() => {
-    try {
-      const stored = localStorage.getItem('hawlet_coupons');
-      if (stored) return JSON.parse(stored);
-    } catch {}
-    return [
-      { id: '1', code: 'LUXURY10', type: 'percentage', value: 10, expiryDate: '2026-12-31', usageLimit: 100, usedCount: 42, status: 'active' },
-      { id: '2', code: 'CBEBIRR200', type: 'fixed', value: 200, expiryDate: '2026-09-30', usageLimit: 50, usedCount: 15, status: 'active' },
-      { id: '3', code: 'FREESHIPHAW', type: 'free_shipping', value: 0, expiryDate: '2026-08-15', usageLimit: 200, usedCount: 78, status: 'active' },
-      { id: '4', code: 'EIDSPECIAL', type: 'percentage', value: 25, expiryDate: '2026-05-15', usageLimit: 500, usedCount: 500, status: 'expired' }
-    ];
-  });
+  const [coupons, setCoupons] = useState<Coupon[]>([]);
 
   React.useEffect(() => {
-    try {
-      localStorage.setItem('hawlet_coupons', JSON.stringify(coupons));
-    } catch (e) {}
-  }, [coupons]);
+    if (isOpen) {
+      // Real-time coupons collection subscription
+      const unsub = onSnapshot(collection(db, "coupons"), (snap) => {
+        const items = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Coupon));
+        setCoupons(items);
+      }, (err) => {
+        console.error("Coupons sync error:", err);
+      });
+      return () => unsub();
+    }
+  }, [isOpen]);
 
   const [couponForm, setCouponForm] = useState({
     code: '',
@@ -504,49 +521,56 @@ export default function AdminPanelModal({
       usedCount: 0,
       status: couponForm.status
     };
-    setCoupons([newCp, ...coupons]);
-    setIsAddingCoupon(false);
-    addLog(`Created promotional coupon: ${newCp.code}`, "Finance");
-    triggerToast(`✨ Coupon ${newCp.code} published!`);
+    setDoc(doc(db, "coupons", newCp.id), newCp)
+      .then(() => {
+        setIsAddingCoupon(false);
+        addLog(`Created promotional coupon: ${newCp.code}`, "Finance");
+        triggerToast(`✨ Coupon ${newCp.code} published!`);
+      })
+      .catch(err => console.error("Create coupon error:", err));
   };
 
   const handleEditCouponSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingCoupon) return;
     if (!guardAction('manageFinance')) return;
-    const updated = coupons.map(c => {
-      if (c.id === editingCoupon.id) {
-        return {
-          ...c,
-          code: couponForm.code.trim().toUpperCase(),
-          type: couponForm.type,
-          value: Number(couponForm.value),
-          expiryDate: couponForm.expiryDate,
-          usageLimit: Number(couponForm.usageLimit),
-          status: couponForm.status
-        };
-      }
-      return c;
-    });
-    setCoupons(updated);
-    setEditingCoupon(null);
-    addLog(`Updated coupon: ${couponForm.code}`, "Finance");
-    triggerToast("✔️ Coupon edited successfully!");
+    const updatedCoupon = {
+      ...editingCoupon,
+      code: couponForm.code.trim().toUpperCase(),
+      type: couponForm.type,
+      value: Number(couponForm.value),
+      expiryDate: couponForm.expiryDate,
+      usageLimit: Number(couponForm.usageLimit),
+      status: couponForm.status
+    };
+    setDoc(doc(db, "coupons", editingCoupon.id), updatedCoupon, { merge: true })
+      .then(() => {
+        setEditingCoupon(null);
+        addLog(`Updated coupon: ${couponForm.code}`, "Finance");
+        triggerToast("✔️ Coupon edited successfully!");
+      })
+      .catch(err => console.error("Edit coupon error:", err));
   };
 
   const handleDeleteCoupon = (id: string) => {
     if (!guardAction('manageFinance')) return;
-    setCoupons(coupons.filter(c => c.id !== id));
-    addLog("Deleted a discount coupon", "Finance");
-    triggerToast("🗑️ Coupon removed.");
+    deleteDoc(doc(db, "coupons", id))
+      .then(() => {
+        addLog("Deleted a discount coupon", "Finance");
+        triggerToast("🗑️ Coupon removed.");
+      })
+      .catch(err => console.error("Delete coupon error:", err));
   };
 
   const handleToggleCouponStatus = (cp: Coupon) => {
     if (!guardAction('manageFinance')) return;
     const nextStatus = cp.status === 'active' ? 'disabled' : 'active';
-    setCoupons(coupons.map(c => c.id === cp.id ? { ...c, status: nextStatus as any } : c));
-    addLog(`Changed coupon ${cp.code} status to ${nextStatus}`, "Finance");
-    triggerToast(`Coupon state set to ${nextStatus}.`);
+    updateDoc(doc(db, "coupons", cp.id), { status: nextStatus })
+      .then(() => {
+        addLog(`Changed coupon ${cp.code} status to ${nextStatus}`, "Finance");
+        triggerToast(`Coupon state set to ${nextStatus}.`);
+      })
+      .catch(err => console.error("Toggle coupon error:", err));
   };
 
   const handleAdjustStock = (prodId: string, delta: number) => {
@@ -565,7 +589,7 @@ export default function AdminPanelModal({
           timestamp: new Date().toLocaleDateString() + ' ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           reason: `Manual inventory adjustment of ${delta > 0 ? '+' : ''}${delta} units`
         };
-        setStockMovements(prev => [newMovement, ...prev]);
+        setDoc(doc(db, "stock_movements", newMovement.id), newMovement).catch(err => console.error(err));
         addLog(`Adjusted ${p.name} stock level by ${delta > 0 ? '+' : ''}${delta} (now ${nextVal} items)`, "Catalog");
         return { ...p, quantity: nextVal };
       }
@@ -576,13 +600,7 @@ export default function AdminPanelModal({
   };
 
   // 3. Inventory & Warehouse Management State
-  const [lowStockThreshold, setLowStockThreshold] = useState<number>(() => {
-    try {
-      return Number(localStorage.getItem('hawlet_low_stock_threshold') || '5');
-    } catch {
-      return 5;
-    }
-  });
+  const [lowStockThreshold, setLowStockThreshold] = useState<number>(5);
 
   interface Warehouse {
     id: string;
@@ -605,54 +623,20 @@ export default function AdminPanelModal({
     timestamp: string;
     reason: string;
   }
-  const [stockMovements, setStockMovements] = useState<StockMovement[]>(() => {
-    try {
-      const stored = localStorage.getItem('hawlet_stock_movements');
-      if (stored) return JSON.parse(stored);
-    } catch {}
-    return [
-      { id: 'mov-1', productId: 'abaya-1', productName: 'Luxury Velvet Abaya', type: 'in', quantity: 50, warehouseId: 'wh-01', timestamp: '2026-06-15 10:24 AM', reason: 'Initial bulk shipment reception' },
-      { id: 'mov-2', productId: 'hijab-1', productName: 'Chiffon Silk Hijab', type: 'out', quantity: 3, warehouseId: 'wh-01', timestamp: '2026-06-28 02:15 PM', reason: 'Sales Order #HAW-8931 fulfillment' },
-      { id: 'mov-3', productId: 'dirac-1', productName: 'Exclusive Dirac Gold Edition', type: 'adjustment', quantity: -2, warehouseId: 'wh-02', timestamp: '2026-06-30 11:00 AM', reason: 'Boutique sample display allocation' }
-    ];
-  });
-
-  React.useEffect(() => {
-    try {
-      localStorage.setItem('hawlet_stock_movements', JSON.stringify(stockMovements));
-    } catch (e) {}
-  }, [stockMovements]);
+  const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
 
   // 4. Store & Localization Settings
-  const [storeSettings, setStoreSettings] = useState(() => {
-    try {
-      const stored = localStorage.getItem('hawlet_store_settings');
-      return stored ? JSON.parse(stored) : {
-        storeName: 'Hawlet Collection',
-        email: 'info@hawletcollection.com',
-        phone: '+251 911 000 000',
-        address: 'Bole, Addis Ababa, Ethiopia',
-        currency: 'ETB',
-        currencySymbol: 'Br',
-        taxRatePercent: 15,
-        baseShippingCost: 150,
-        emailTemplateOrderConfirmation: 'Dear {{customer_name}},\n\nThank you for choosing Hawlet Collection. Your order {{order_id}} has been received and is being processed for modest elegance.\n\nWarm regards,\nHawlet Collection Team',
-        smsTemplateLowStock: 'ALERT: Stock level for {{product_name}} is low ({{stock_level}} items remaining) in {{warehouse_name}}.'
-      };
-    } catch {
-      return {
-        storeName: 'Hawlet Collection',
-        email: 'info@hawletcollection.com',
-        phone: '+251 911 000 000',
-        address: 'Bole, Addis Ababa, Ethiopia',
-        currency: 'ETB',
-        currencySymbol: 'Br',
-        taxRatePercent: 15,
-        baseShippingCost: 150,
-        emailTemplateOrderConfirmation: 'Dear {{customer_name}},\n\nThank you for choosing Hawlet Collection. Your order {{order_id}} has been received and is being processed for modest elegance.\n\nWarm regards,\nHawlet Collection Team',
-        smsTemplateLowStock: 'ALERT: Stock level for {{product_name}} is low ({{stock_level}} items remaining) in {{warehouse_name}}.'
-      };
-    }
+  const [storeSettings, setStoreSettings] = useState({
+    storeName: 'Hawlet Collection',
+    email: 'info@hawletcollection.com',
+    phone: '+251 911 000 000',
+    address: 'Bole, Addis Ababa, Ethiopia',
+    currency: 'ETB',
+    currencySymbol: 'Br',
+    taxRatePercent: 15,
+    baseShippingCost: 150,
+    emailTemplateOrderConfirmation: 'Dear {{customer_name}},\n\nThank you for choosing Hawlet Collection. Your order {{order_id}} has been received and is being processed for modest elegance.\n\nWarm regards,\nHawlet Collection Team',
+    smsTemplateLowStock: 'ALERT: Stock level for {{product_name}} is low ({{stock_level}} items remaining) in {{warehouse_name}}.'
   });
 
   // 5. Activity Logs State
@@ -664,19 +648,73 @@ export default function AdminPanelModal({
     action: string;
     category: string;
   }
-  const [activityLogs, setActivityLogs] = useState<ActivityLog[]>(() => {
-    try {
-      const stored = localStorage.getItem('hawlet_admin_logs');
-      if (stored) return JSON.parse(stored);
-    } catch {}
-    return [
-      { id: 'log-1', timestamp: '2026-07-01 10:45 AM', user: 'meymunamohammed853@gmail.com', role: 'Admin', action: 'System logged in successfully', category: 'Security' },
-      { id: 'log-2', timestamp: '2026-07-01 11:15 AM', user: 'meymunamohammed853@gmail.com', role: 'Admin', action: 'Duplicated Luxury Chiffon Abaya product SKU', category: 'Catalog' },
-      { id: 'log-3', timestamp: '2026-07-01 11:30 AM', user: 'meymunamohammed853@gmail.com', role: 'Admin', action: 'Approved and published customer reviews', category: 'Reviews' }
-    ];
-  });
+  const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
+
+  React.useEffect(() => {
+    if (isOpen) {
+      // Real-time general settings subscription
+      const unsubGen = onSnapshot(doc(db, "settings", "general"), (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          if (data.lowStockThreshold !== undefined) {
+            setLowStockThreshold(data.lowStockThreshold);
+          }
+          if (data.cloudinaryConfig) {
+            localStorage.setItem("hawlet_cloudinary_config", JSON.stringify(data.cloudinaryConfig));
+            setCloudinaryCloudName(data.cloudinaryConfig.cloudName || '');
+            setCloudinaryUploadPreset(data.cloudinaryConfig.uploadPreset || '');
+            setCloudinaryApiKey(data.cloudinaryConfig.apiKey || '');
+            setCloudinaryApiSecret(data.cloudinaryConfig.apiSecret || '');
+          }
+        }
+      }, (err) => console.warn("General settings sync error:", err.message || err));
+
+      // Real-time store configuration subscription
+      const unsubStore = onSnapshot(doc(db, "settings", "store_config"), (snap) => {
+        if (snap.exists()) {
+          setStoreSettings(snap.data() as any);
+        }
+      }, (err) => console.warn("Store config sync error:", err.message || err));
+
+      return () => {
+        unsubGen();
+        unsubStore();
+      };
+    }
+  }, [isOpen]);
+
+  React.useEffect(() => {
+    if (isOpen && authenticated) {
+      if (!fbUser) {
+        console.warn("Skipping stock movements and admin logs subscriptions: not authenticated in Firebase.");
+        return;
+      }
+
+      // Real-time stock movements collection subscription
+      const unsubStock = onSnapshot(collection(db, "stock_movements"), (snap) => {
+        const items = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as StockMovement));
+        setStockMovements(items);
+      }, (err) => console.warn("Stock movement sync error:", err.message || err));
+
+      // Real-time admin activity logs subscription
+      const unsubLogs = onSnapshot(collection(db, "admin_logs"), (snap) => {
+        const items = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as ActivityLog));
+        const sorted = items.sort((a, b) => b.id.localeCompare(a.id));
+        setActivityLogs(sorted);
+      }, (err) => console.warn("Admin logs sync error:", err.message || err));
+
+      return () => {
+        unsubStock();
+        unsubLogs();
+      };
+    }
+  }, [isOpen, authenticated, fbUser]);
 
   const addLog = (action: string, category: string) => {
+    if (!authenticated) {
+      console.warn("Skipped adding activity log: session is not authenticated as admin.");
+      return;
+    }
     const newLog: ActivityLog = {
       id: `log-${Date.now()}`,
       timestamp: new Date().toLocaleDateString() + ' ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -685,12 +723,8 @@ export default function AdminPanelModal({
       action,
       category
     };
-    setActivityLogs(prev => {
-      const updated = [newLog, ...prev].slice(0, 100);
-      try {
-        localStorage.setItem('hawlet_admin_logs', JSON.stringify(updated));
-      } catch (e) {}
-      return updated;
+    setDoc(doc(db, "admin_logs", newLog.id), newLog).catch(err => {
+      console.warn("Skipped writing activity log: missing permissions.", err.message || err);
     });
   };
 
@@ -703,50 +737,62 @@ export default function AdminPanelModal({
   ]);
 
   // --- PRODUCT MANAGEMENT ---
-  const handleAddNewProduct = (e: React.FormEvent) => {
+  const handleAddNewProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!guardAction('manageProducts')) return;
     if (!prodForm.name.trim() || !prodForm.imageUrl.trim() || prodForm.price <= 0) {
-      alert("Please fill in the required fields correctly.");
+      triggerToast("⚠️ Please fill in all required fields (Name, Price, and Cover Photo).");
       return;
     }
 
-    const nId = prodForm.name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
-    const newProd: Product = {
-      id: `${nId}-${Date.now()}`,
-      name: prodForm.name,
-      category: prodForm.category,
-      price: Number(prodForm.price),
-      originalPrice: prodForm.originalPrice ? Number(prodForm.originalPrice) : Number(prodForm.price),
-      isSale: Number(prodForm.originalPrice) > Number(prodForm.price),
-      discountPercent: Number(prodForm.originalPrice) > Number(prodForm.price)
-        ? Math.round(((Number(prodForm.originalPrice) - Number(prodForm.price)) / Number(prodForm.originalPrice)) * 100)
-        : undefined,
-      imageUrl: prodForm.imageUrl,
-      imageUrls: [
-        prodForm.imageUrl,
-        prodForm.imageUrl2,
-        prodForm.imageUrl3,
-        prodForm.imageUrl4
-      ].map(url => url.trim()).filter(Boolean),
-      description: prodForm.description || "No description provided.",
-      rating: 5.0,
-      reviewCount: 0,
-      sizes: prodForm.sizes.split(',').map(s => s.trim()).filter(Boolean),
-      colors: prodForm.colors.split(',').map(c => c.trim()).filter(Boolean),
-      features: prodForm.features.split('\n').map(f => f.trim()).filter(Boolean),
-      zoomMaterial: prodForm.zoomMaterial || "Premium Crepe",
-      quantity: Number(prodForm.quantity)
-    };
+    try {
+      const dataToSave = {
+        name: prodForm.name,
+        description: prodForm.description || "No description provided.",
+        price: Number(prodForm.price),
+        category: prodForm.category,
+        image: prodForm.imageUrl, // Matches user's expected Firestore structure
+        imageUrl: prodForm.imageUrl,
+        stock: prodForm.quantity !== undefined ? Number(prodForm.quantity) : 10, // Matches user's expected Firestore structure
+        quantity: prodForm.quantity !== undefined ? Number(prodForm.quantity) : 10,
+        originalPrice: prodForm.originalPrice ? Number(prodForm.originalPrice) : Number(prodForm.price),
+        isSale: Number(prodForm.originalPrice) > Number(prodForm.price),
+        discountPercent: Number(prodForm.originalPrice) > Number(prodForm.price)
+          ? Math.round(((Number(prodForm.originalPrice) - Number(prodForm.price)) / Number(prodForm.originalPrice)) * 100)
+          : 0,
+        imageUrls: [
+          prodForm.imageUrl,
+          prodForm.imageUrl2,
+          prodForm.imageUrl3,
+          prodForm.imageUrl4
+        ].map(url => url.trim()).filter(Boolean),
+        rating: 5.0,
+        reviewCount: 0,
+        sizes: prodForm.sizes.split(',').map(s => s.trim()).filter(Boolean),
+        colors: prodForm.colors.split(',').map(c => c.trim()).filter(Boolean),
+        features: prodForm.features.split('\n').map(f => f.trim()).filter(Boolean),
+        zoomMaterial: prodForm.zoomMaterial || "Premium Crepe",
+        createdAt: new Date().toISOString() // Matches user's expected Firestore structure
+      };
 
-    onUpdateProducts([newProd, ...products]);
-    setIsAddingProduct(false);
-    resetProdForm();
-    addLog(`Added new product: ${newProd.name}`, "Catalog");
-    triggerToast("✨ New Abaya successfully added to catalog!");
+      console.log("Submitting new product to Firestore 'products' collection...", dataToSave);
+      const cleanedData = Object.fromEntries(
+        Object.entries(dataToSave).filter(([_, v]) => v !== undefined)
+      );
+      const docRef = await addDoc(collection(db, "products"), cleanedData);
+      console.log("Product saved successfully with document ID:", docRef.id);
+
+      triggerToast("✨ New Abaya successfully added to catalog!");
+      setIsAddingProduct(false);
+      resetProdForm();
+      addLog(`Added new product: ${dataToSave.name}`, "Catalog");
+    } catch (err: any) {
+      console.error("Detailed Firebase Error adding product:", err);
+      triggerToast(`❌ Failed to save product: ${err.message || err}`);
+    }
   };
 
-  const handleDuplicateProduct = (prod: Product) => {
+  const handleDuplicateProduct = async (prod: Product) => {
     if (!guardAction('manageProducts')) return;
     const dup: Product = {
       ...prod,
@@ -754,9 +800,14 @@ export default function AdminPanelModal({
       name: `${prod.name} (Copy)`,
       quantity: prod.quantity !== undefined ? prod.quantity : 10
     };
-    onUpdateProducts([dup, ...products]);
-    addLog(`Duplicated product: ${prod.name}`, "Catalog");
-    triggerToast("✨ Product SKU duplicated successfully!");
+    try {
+      await onUpdateProducts([dup, ...products]);
+      addLog(`Duplicated product: ${prod.name}`, "Catalog");
+      triggerToast("✨ Product SKU duplicated successfully!");
+    } catch (err: any) {
+      console.error(err);
+      triggerToast(`❌ Failed to duplicate product: ${err.message || err}`);
+    }
   };
 
   const handleEditProduct = (prod: Product) => {
@@ -773,14 +824,14 @@ export default function AdminPanelModal({
       imageUrl4: extra[3] || '',
       description: prod.description,
       zoomMaterial: prod.zoomMaterial || '',
-      sizes: prod.sizes.join(', '),
-      colors: prod.colors.join(', '),
-      features: prod.features.join('\n'),
+      sizes: (prod.sizes || []).join(', '),
+      colors: (prod.colors || []).join(', '),
+      features: (prod.features || []).join('\n'),
       quantity: prod.quantity !== undefined ? prod.quantity : 10
     });
   };
 
-  const handleSaveProductEdit = (e: React.FormEvent) => {
+  const handleSaveProductEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingProduct) return;
     if (!guardAction('manageProducts')) return;
@@ -796,7 +847,7 @@ export default function AdminPanelModal({
           isSale: Number(prodForm.originalPrice) > Number(prodForm.price),
           discountPercent: Number(prodForm.originalPrice) > Number(prodForm.price)
             ? Math.round(((Number(prodForm.originalPrice) - Number(prodForm.price)) / Number(prodForm.originalPrice)) * 100)
-            : undefined,
+            : 0,
           imageUrl: prodForm.imageUrl,
           imageUrls: [
             prodForm.imageUrl,
@@ -815,21 +866,31 @@ export default function AdminPanelModal({
       return p;
     });
 
-    onUpdateProducts(updated);
-    setEditingProduct(null);
-    resetProdForm();
-    addLog(`Updated product: ${prodForm.name}`, "Catalog");
-    triggerToast("✔️ Product details updated successfully!");
+    try {
+      await onUpdateProducts(updated);
+      setEditingProduct(null);
+      resetProdForm();
+      addLog(`Updated product: ${prodForm.name}`, "Catalog");
+      triggerToast("✔️ Product details updated successfully!");
+    } catch (err: any) {
+      console.error(err);
+      triggerToast(`❌ Failed to update product: ${err.message || err}`);
+    }
   };
 
-  const handleDeleteProduct = (id: string) => {
+  const handleDeleteProduct = async (id: string) => {
     if (!guardAction('manageProducts')) return;
     if (confirm("Are you sure you want to delete this abaya from the store catalogue?")) {
       const targetProd = products.find(p => p.id === id);
       const prodName = targetProd ? targetProd.name : id;
-      onUpdateProducts(products.filter(p => p.id !== id));
-      addLog(`Deleted product: ${prodName}`, "Catalog");
-      triggerToast("🗑️ Product removed from catalogue.");
+      try {
+        await onUpdateProducts(products.filter(p => p.id !== id));
+        addLog(`Deleted product: ${prodName}`, "Catalog");
+        triggerToast("🗑️ Product removed from catalogue.");
+      } catch (err: any) {
+        console.error(err);
+        triggerToast(`❌ Failed to delete product: ${err.message || err}`);
+      }
     }
   };
 
@@ -853,7 +914,7 @@ export default function AdminPanelModal({
   };
 
   // --- BLOG MANAGEMENT ---
-  const handleAddNewPost = (e: React.FormEvent) => {
+  const handleAddNewPost = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!postForm.title.trim() || !postForm.content.trim() || !postForm.imageUrl.trim()) {
       alert("Please fill in all editorial fields correctly.");
@@ -871,10 +932,15 @@ export default function AdminPanelModal({
       readTime: postForm.readTime || '3 min read'
     };
 
-    onUpdatePosts([newPost, ...posts]);
-    setIsAddingPost(false);
-    resetPostForm();
-    triggerToast("✍️ Editorial article published successfully!");
+    try {
+      await onUpdatePosts([newPost, ...posts]);
+      setIsAddingPost(false);
+      resetPostForm();
+      triggerToast("✍️ Editorial article published successfully!");
+    } catch (err: any) {
+      console.error(err);
+      triggerToast(`❌ Failed to add blog post: ${err.message || err}`);
+    }
   };
 
   const handleEditPost = (post: BlogPost) => {
@@ -889,7 +955,7 @@ export default function AdminPanelModal({
     });
   };
 
-  const handleSavePostEdit = (e: React.FormEvent) => {
+  const handleSavePostEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingPost) return;
 
@@ -908,16 +974,26 @@ export default function AdminPanelModal({
       return b;
     });
 
-    onUpdatePosts(updated);
-    setEditingPost(null);
-    resetPostForm();
-    triggerToast("✔️ Content article updated successfully!");
+    try {
+      await onUpdatePosts(updated);
+      setEditingPost(null);
+      resetPostForm();
+      triggerToast("✔️ Content article updated successfully!");
+    } catch (err: any) {
+      console.error(err);
+      triggerToast(`❌ Failed to update blog post: ${err.message || err}`);
+    }
   };
 
-  const handleDeletePost = (id: string) => {
+  const handleDeletePost = async (id: string) => {
     if (confirm("Are you sure you want to delete this editorial article?")) {
-      onUpdatePosts(posts.filter(p => p.id !== id));
-      triggerToast("🗑️ Article permanently deleted.");
+      try {
+        await onUpdatePosts(posts.filter(p => p.id !== id));
+        triggerToast("🗑️ Article permanently deleted.");
+      } catch (err: any) {
+        console.error(err);
+        triggerToast(`❌ Failed to delete blog post: ${err.message || err}`);
+      }
     }
   };
 
@@ -933,7 +1009,7 @@ export default function AdminPanelModal({
   };
 
   // --- SLIDES MANAGEMENT ---
-  const handleAddNewSlide = (e: React.FormEvent) => {
+  const handleAddNewSlide = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!slideForm.title.trim() || !slideForm.category.trim() || !slideForm.imageUrl.trim()) {
       alert("Please fill in the required fields correctly.");
@@ -952,10 +1028,15 @@ export default function AdminPanelModal({
       waxSeal: slideForm.waxSeal
     };
 
-    onUpdateSlides([...slides, newSlide]);
-    setIsAddingSlide(false);
-    resetSlideForm();
-    triggerToast("✨ New Promo slide successfully added!");
+    try {
+      await onUpdateSlides([...slides, newSlide]);
+      setIsAddingSlide(false);
+      resetSlideForm();
+      triggerToast("✨ New Promo slide successfully added!");
+    } catch (err: any) {
+      console.error(err);
+      triggerToast(`❌ Failed to add slide: ${err.message || err}`);
+    }
   };
 
   const handleEditSlide = (slide: HeroSlide) => {
@@ -972,7 +1053,7 @@ export default function AdminPanelModal({
     });
   };
 
-  const handleSaveSlideEdit = (e: React.FormEvent) => {
+  const handleSaveSlideEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingSlide) return;
 
@@ -993,16 +1074,26 @@ export default function AdminPanelModal({
       return s;
     });
 
-    onUpdateSlides(updated);
-    setEditingSlide(null);
-    resetSlideForm();
-    triggerToast("✔️ Slideshow updated successfully!");
+    try {
+      await onUpdateSlides(updated);
+      setEditingSlide(null);
+      resetSlideForm();
+      triggerToast("✔️ Slideshow updated successfully!");
+    } catch (err: any) {
+      console.error(err);
+      triggerToast(`❌ Failed to update slide: ${err.message || err}`);
+    }
   };
 
-  const handleDeleteSlide = (id: string) => {
+  const handleDeleteSlide = async (id: string) => {
     if (confirm("Are you sure you want to delete this home slide?")) {
-      onUpdateSlides(slides.filter(s => s.id !== id));
-      triggerToast("🗑️ Slide removed.");
+      try {
+        await onUpdateSlides(slides.filter(s => s.id !== id));
+        triggerToast("🗑️ Slide removed.");
+      } catch (err: any) {
+        console.error(err);
+        triggerToast(`❌ Failed to delete slide: ${err.message || err}`);
+      }
     }
   };
 
@@ -1111,7 +1202,7 @@ export default function AdminPanelModal({
     });
   };
 
-  const handleSaveCategoryEdit = (e: React.FormEvent) => {
+  const handleSaveCategoryEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingCategory) return;
 
@@ -1128,13 +1219,18 @@ export default function AdminPanelModal({
       return c;
     });
 
-    onUpdateCategories(updated);
-    setEditingCategory(null);
-    resetCategoryForm();
-    triggerToast("✔️ Category updated successfully!");
+    try {
+      await onUpdateCategories(updated);
+      setEditingCategory(null);
+      resetCategoryForm();
+      triggerToast("✔️ Category updated successfully!");
+    } catch (err: any) {
+      console.error(err);
+      triggerToast(`❌ Failed to update category: ${err.message || err}`);
+    }
   };
 
-  const handleAddNewCategory = (e: React.FormEvent) => {
+  const handleAddNewCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanId = categoryForm.id.trim().toLowerCase().replace(/\s+/g, '-');
     if (!cleanId) {
@@ -1156,16 +1252,26 @@ export default function AdminPanelModal({
       itemCount: Math.max(0, categoryForm.itemCount)
     };
 
-    onUpdateCategories([...categories, newCat]);
-    setIsAddingCategory(false);
-    resetCategoryForm();
-    triggerToast("✔️ New category added successfully!");
+    try {
+      await onUpdateCategories([...categories, newCat]);
+      setIsAddingCategory(false);
+      resetCategoryForm();
+      triggerToast("✔️ New category added successfully!");
+    } catch (err: any) {
+      console.error(err);
+      triggerToast(`❌ Failed to add category: ${err.message || err}`);
+    }
   };
 
-  const handleDeleteCategory = (id: string) => {
+  const handleDeleteCategory = async (id: string) => {
     if (confirm("Are you sure you want to delete this category? Any products with this category identifier will no longer map properly.")) {
-      onUpdateCategories(categories.filter(c => c.id !== id));
-      triggerToast("🗑️ Category removed.");
+      try {
+        await onUpdateCategories(categories.filter(c => c.id !== id));
+        triggerToast("🗑️ Category removed.");
+      } catch (err: any) {
+        console.error(err);
+        triggerToast(`❌ Failed to delete category: ${err.message || err}`);
+      }
     }
   };
 
@@ -1230,7 +1336,8 @@ export default function AdminPanelModal({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 overflow-hidden font-sans text-left">
+      {isOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 overflow-hidden font-sans text-left">
         {/* Backdrop Filter */}
         <motion.div
           initial={{ opacity: 0 }}
@@ -1373,6 +1480,57 @@ export default function AdminPanelModal({
                     <span>Authenticate Console</span>
                   </button>
                 </form>
+
+                <div className="relative flex py-2 items-center">
+                  <div className="flex-grow border-t border-[#ffe6eb]"></div>
+                  <span className="flex-shrink mx-4 text-[10px] text-stone-400 font-bold uppercase tracking-widest">or Secure Firebase Admin</span>
+                  <div className="flex-grow border-t border-[#ffe6eb]"></div>
+                </div>
+
+                <div className="space-y-3">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const user = await loginWithGoogle();
+                        if (user.role === 'admin' || user.email === 'meymunamohammed853@gmail.com') {
+                          try {
+                            sessionStorage.setItem('abayatopia_admin_authed', 'true');
+                          } catch {}
+                          setAuthenticated(true);
+                          triggerToast("🔑 Logged in as Firebase Admin: " + user.email);
+                        } else {
+                          triggerToast("⚠️ Signed in as " + user.email + ", but this account is not registered as Admin in rules. You can still use the passcode to explore!");
+                          try {
+                            sessionStorage.setItem('abayatopia_admin_authed', 'true');
+                          } catch {}
+                          setAuthenticated(true);
+                        }
+                      } catch (err: any) {
+                        console.error("Firebase admin login error:", err);
+                        triggerToast("❌ Firebase Sign-In failed: " + (err.message || err));
+                      }
+                    }}
+                    className="w-full bg-stone-900 hover:bg-stone-800 text-amber-100 py-3 text-[11px] font-black tracking-widest uppercase rounded-sm transition-all cursor-pointer flex items-center justify-center space-x-2 border border-stone-700 shadow-sm"
+                  >
+                    <span>Sign in with Google</span>
+                  </button>
+
+                  {fbUser && (
+                    <div className="text-[10.5px] text-green-800 bg-green-50 border border-green-200 p-2.5 rounded-sm flex items-center justify-between">
+                      <span className="font-semibold">✨ Active Session: <strong className="font-mono">{fbUser.email}</strong></span>
+                      <button 
+                        onClick={async () => {
+                          await logoutUser();
+                          triggerToast("Logged out of Firebase");
+                        }}
+                        className="underline text-stone-500 hover:text-stone-800 font-extrabold cursor-pointer"
+                      >
+                        Sign Out
+                      </button>
+                    </div>
+                  )}
+                </div>
 
                 <div className="border-t border-[#ffe6eb] pt-5 text-center">
                   <span className="text-[10px] text-stone-400 font-bold uppercase tracking-wider block">
@@ -1608,6 +1766,20 @@ export default function AdminPanelModal({
 
                 {/* 14. SETTINGS */}
                 <button
+                  onClick={() => { setActiveTab('socials'); setSearchQuery(''); }}
+                  className={`flex-1 md:flex-none flex items-center space-x-3 px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider transition-all rounded-xs focus:outline-none whitespace-nowrap cursor-pointer ${
+                    activeTab === 'socials'
+                      ? 'bg-[#F7D9E3] text-[#801325] border-l-3 border-[#C8A46B] shadow-xs'
+                      : 'hover:bg-[#fff0f3] text-stone-600'
+                  }`}
+                  id="tab-btn-socials"
+                >
+                  <Globe size={14} className={activeTab === 'socials' ? 'text-[#C8A46B]' : 'text-stone-450'} />
+                  <span>የሱቅ ሎጎ እና ሶሻል (Logo & Socials)</span>
+                </button>
+
+                {/* 15. SETTINGS */}
+                <button
                   onClick={() => { setActiveTab('settings'); setSearchQuery(''); }}
                   className={`flex-1 md:flex-none flex items-center space-x-3 px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider transition-all rounded-xs focus:outline-none whitespace-nowrap cursor-pointer ${
                     activeTab === 'settings'
@@ -1625,6 +1797,34 @@ export default function AdminPanelModal({
 
             {/* RIGHT: Content View Port */}
             <div className="flex-1 p-5 md:p-8 overflow-y-auto bg-stone-50/20 font-sans">
+
+              {/* WARNING BANNER FOR FIREBASE AUTH */}
+              {!fbUser && (
+                <div className="mb-6 bg-amber-50 border border-amber-300 rounded-sm p-4 text-left flex items-start space-x-3 text-amber-900 shadow-sm animate-pulse">
+                  <ShieldAlert className="text-amber-600 shrink-0 mt-0.5" size={16} />
+                  <div className="text-xs">
+                    <p className="font-bold uppercase tracking-wider text-amber-950">⚠️ No Active Firebase Admin Session</p>
+                    <p className="mt-1 font-medium text-amber-800 leading-relaxed">
+                      You are authenticated locally, but your browser does not have a Firebase Admin session. 
+                      Firestore Security Rules will prevent you from writing changes (saving products, slides, categories, settings, etc.).
+                    </p>
+                    <button
+                      onClick={async () => {
+                        try {
+                          await loginWithGoogle();
+                          triggerToast("✨ Firebase Admin Session Started!");
+                        } catch (err: any) {
+                          console.error("Firebase admin login error:", err);
+                          triggerToast("❌ Login failed: " + (err.message || err));
+                        }
+                      }}
+                      className="mt-2 bg-[#ff4970] text-white hover:bg-[#e03b5f] px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-widest rounded-xs shadow-sm transition-all cursor-pointer inline-block"
+                    >
+                      Sign In with Google
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* SEARCH BAR / TAB TITLE BLOCK */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#ffe1e6] pb-5 mb-6 text-left">
@@ -2271,8 +2471,9 @@ export default function AdminPanelModal({
                           onChange={(e) => {
                             const val = Math.max(1, Number(e.target.value));
                             setLowStockThreshold(val);
-                            localStorage.setItem('hawlet_low_stock_threshold', String(val));
-                            triggerToast(`✔️ Low stock alert threshold set to ${val} units!`);
+                            setDoc(doc(db, "settings", "general"), { lowStockThreshold: val }, { merge: true })
+                              .then(() => triggerToast(`✔️ Low stock alert threshold set to ${val} units!`))
+                              .catch(err => console.error(err));
                           }}
                           className="w-16 text-center text-[11px] font-bold py-1 px-1.5 border border-stone-300 rounded-xs bg-white focus:outline-none focus:border-[#C8A46B]"
                         />
@@ -2390,7 +2591,9 @@ export default function AdminPanelModal({
                         </div>
                         <button
                           onClick={() => {
-                            setStockMovements([]);
+                            stockMovements.forEach(m => {
+                              deleteDoc(doc(db, "stock_movements", m.id)).catch(err => console.error(err));
+                            });
                             triggerToast("Cleared ledger history.");
                           }}
                           className="text-[9px] font-bold text-stone-400 hover:text-stone-900 focus:outline-none cursor-pointer"
@@ -2574,7 +2777,7 @@ export default function AdminPanelModal({
                       onSubmit={(e) => {
                         e.preventDefault();
                         if (!guardAction('manageSettings')) return;
-                        localStorage.setItem('hawlet_store_settings', JSON.stringify(storeSettings));
+                        setDoc(doc(db, "settings", "store_config"), storeSettings).catch(err => console.error(err));
                         onUpdateSocialLinks({
                           instagram: localSocials.instagram,
                           facebook: localSocials.facebook,
@@ -2726,7 +2929,7 @@ export default function AdminPanelModal({
                       onSubmit={(e) => {
                         e.preventDefault();
                         if (!guardAction('manageSettings')) return;
-                        localStorage.setItem('hawlet_store_settings', JSON.stringify(storeSettings));
+                        setDoc(doc(db, "settings", "store_config"), storeSettings).catch(err => console.error(err));
                         addLog("Updated client automated dispatch templates", "Settings");
                         triggerToast("✔️ Alert templates updated!");
                       }}
@@ -2773,14 +2976,27 @@ export default function AdminPanelModal({
                     onSubmit={(e) => {
                       e.preventDefault();
                       if (!guardAction('manageSettings')) return;
-                      saveCloudinaryConfig({
+                      const config = {
                         cloudName: cloudinaryCloudName,
                         uploadPreset: cloudinaryUploadPreset,
                         apiKey: cloudinaryApiKey,
                         apiSecret: cloudinaryApiSecret
+                      };
+                      saveCloudinaryConfig(config);
+
+                      // Sync to Firestore settings/general
+                      updateDoc(doc(db, "settings", "general"), {
+                        cloudinaryConfig: config
+                      })
+                      .then(() => {
+                        triggerToast("✨ Cloudinary configuration successfully synchronized to Firestore!");
+                      })
+                      .catch((err) => {
+                        console.error("Failed to sync Cloudinary to Firestore:", err);
+                        triggerToast("⚠️ Saved locally, but failed to sync to server.");
                       });
+
                       addLog("Updated Cloudinary credentials configuration", "Settings");
-                      triggerToast("✨ Cloudinary configuration saved successfully!");
                     }}
                     className="bg-white border border-[#ffe1e6] p-5 rounded-xs shadow-xs space-y-4 text-left"
                   >
@@ -3107,7 +3323,7 @@ export default function AdminPanelModal({
                                 <input
                                   type="text"
                                   className="sr-only"
-                                  required={slot.required}
+                                  required={false}
                                   value={val}
                                   readOnly
                                 />
@@ -3477,18 +3693,16 @@ export default function AdminPanelModal({
                               onChange={(e) => {
                                 const file = e.target.files?.[0];
                                 if (file) {
-                                  if (file.size > 2.5 * 1024 * 1024) {
-                                    triggerToast("⚠️ Custom photo file is too large! Please upload under 2.5MB.");
-                                    return;
-                                  }
-                                  const reader = new FileReader();
-                                  reader.onload = (event) => {
-                                    if (event.target?.result) {
-                                      setPostForm({...postForm, imageUrl: event.target.result as string});
-                                      triggerToast("📸 Local blog banner photo uploaded and converted successfully!");
-                                    }
-                                  };
-                                  reader.readAsDataURL(file);
+                                  triggerToast("⏳ Uploading blog banner image...");
+                                  uploadImageToCloudinary(file)
+                                    .then((url) => {
+                                      setPostForm({...postForm, imageUrl: url});
+                                      triggerToast("📸 Blog banner photo processed successfully!");
+                                    })
+                                    .catch((err) => {
+                                      console.error(err);
+                                      triggerToast("❌ Failed to process blog banner image.");
+                                    });
                                 }
                               }}
                             />
@@ -3683,19 +3897,24 @@ export default function AdminPanelModal({
               {/* ------ VIEW: SOCIAL LINKS CONFIGURATION ------ */}
               {activeTab === 'socials' && (
                 <div id="admin-socials-view" className="text-left font-sans text-xs max-w-xl mx-auto">
-                  <form onSubmit={(e) => {
+                  <form onSubmit={async (e) => {
                     e.preventDefault();
-                    onUpdateSocialLinks({
-                      instagram: localSocials.instagram,
-                      facebook: localSocials.facebook,
-                      tiktok: localSocials.tiktok,
-                      imo: localSocials.imo
-                    });
-                    onUpdateTelegramRecipient(localTelegram);
-                    onUpdateCbeAccount(localCbe);
-                    onUpdateTelebirrNumber(localTelebirr);
-                    onUpdateLogoUrl(localLogoUrl);
-                    triggerToast("✨ Store configuration parameters updated successfully!");
+                    try {
+                      await onUpdateSocialLinks({
+                        instagram: localSocials.instagram,
+                        facebook: localSocials.facebook,
+                        tiktok: localSocials.tiktok,
+                        imo: localSocials.imo
+                      });
+                      await onUpdateTelegramRecipient(localTelegram);
+                      await onUpdateCbeAccount(localCbe);
+                      await onUpdateTelebirrNumber(localTelebirr);
+                      await onUpdateLogoUrl(localLogoUrl);
+                      triggerToast("✨ Store configuration parameters updated successfully!");
+                    } catch (err: any) {
+                      console.error("Failed to update store configurations:", err);
+                      triggerToast(`❌ Failed to save configurations: ${err.message || err}`);
+                    }
                   }} className="bg-white border border-stone-200 rounded-md p-6 space-y-5 shadow-sm">
                     <div className="border-b border-stone-100 pb-3">
                       <h4 className="font-extrabold text-[#801325] text-sm uppercase tracking-wide">Update Store & Settings</h4>
@@ -3730,7 +3949,7 @@ export default function AdminPanelModal({
                               <label className="flex flex-col items-center justify-center border-2 border-dashed border-[#ffccd5] hover:border-[#ff4970] bg-[#fffbfb] hover:bg-[#fff5f6] px-3.5 py-2 rounded-sm cursor-pointer transition-colors group select-none">
                                 <div className="flex items-center space-x-1.5">
                                   <Image size={13} className="text-[#ff4970] group-hover:scale-110 transition-transform" />
-                                  <span className="text-[10px] font-black text-[#801325] uppercase tracking-wider">ቀጥታ ፎቶ ለመጫን (Upload Photo)</span>
+                                  <span className="text-[10px] font-black text-[#801325] uppercase tracking-wider font-sans">ቀጥታ ፎቶ ለመጫን (Upload Photo)</span>
                                 </div>
                                 <span className="text-[8px] text-stone-400 font-semibold tracking-wide uppercase mt-0.5">PNG, JPG, WebP (Max 2MB)</span>
                                 <input
@@ -3740,33 +3959,103 @@ export default function AdminPanelModal({
                                   onChange={(e) => {
                                     const file = e.target.files?.[0];
                                     if (file) {
-                                      if (file.size > 2 * 1024 * 1024) {
-                                        triggerToast("⚠️ Image size too large. Please upload photos under 2MB.");
-                                        return;
-                                      }
-                                      const reader = new FileReader();
-                                      reader.onload = (event) => {
-                                        if (event.target?.result) {
-                                          setLocalLogoUrl(event.target.result as string);
-                                          triggerToast("📸 Custom logo loaded successfully! Remember to Save.");
-                                        }
-                                      };
-                                      reader.readAsDataURL(file);
+                                      triggerToast("⏳ Uploading custom logo...");
+                                      uploadImageToCloudinary(file)
+                                        .then((url) => {
+                                          setLocalLogoUrl(url);
+                                          triggerToast("📸 Custom logo processed successfully! Remember to Save.");
+                                        })
+                                        .catch((err) => {
+                                          console.error(err);
+                                          triggerToast("❌ Failed to process custom logo.");
+                                        });
                                     }
                                   }}
                                 />
                               </label>
 
-                              <input
-                                type="text"
-                                className="sr-only"
-                                required
-                                value={localLogoUrl}
-                                readOnly
-                              />
+                              {/* Option B: External URL Input field */}
+                              <div className="flex flex-col justify-center border-2 border-dashed border-stone-200 hover:border-stone-400 bg-stone-50 px-3.5 py-2 rounded-sm space-y-1.5 transition-colors">
+                                <div className="flex items-center space-x-1.5">
+                                  <Link size={12} className="text-[#ff4970]" />
+                                  <span className="text-[10px] font-black text-[#801325] uppercase tracking-wider font-sans">የሊንክ መለጠፊያ (Paste Image Link)</span>
+                                </div>
+                                <input
+                                  type="url"
+                                  placeholder="https://example.com/logo.jpg"
+                                  className="w-full bg-white border border-stone-250 rounded-sm px-2 py-1 text-[11px] text-stone-800 focus:outline-none focus:ring-1 focus:ring-[#ff4970] focus:border-[#ff4970]"
+                                  value={localLogoUrl.startsWith("data:") ? "" : localLogoUrl}
+                                  onChange={(e) => {
+                                    setLocalLogoUrl(e.target.value);
+                                  }}
+                                />
+                              </div>
                             </div>
 
-                            <div className="flex items-center justify-between text-[9px]">
+                            {/* Preset Logo Designs Section */}
+                            <div className="space-y-2 pt-2 border-t border-stone-100">
+                              <span className="block text-[9px] font-black text-stone-500 uppercase tracking-widest font-sans">ወይም ዝግጁ የሎጎ አማራጮች (Or Quick Preset Logo Styles):</span>
+                              <div className="grid grid-cols-4 gap-2">
+                                {[
+                                  {
+                                    name: "Original Pink",
+                                    url: "/src/assets/images/hawlet_new_logo_1782190913429.jpg",
+                                    desc: "Hawlet Original"
+                                  },
+                                  {
+                                    name: "Luxe Gold",
+                                    url: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="%231a1a1a"/><circle cx="50" cy="50" r="42" fill="none" stroke="%23dfb05a" stroke-width="1.5"/><text x="50" y="58" font-family="Georgia, serif" font-size="30" font-weight="bold" fill="%23dfb05a" text-anchor="middle" letter-spacing="1">AT</text><text x="50" y="76" font-family="sans-serif" font-size="5" font-weight="800" fill="%23dfb05a" text-anchor="middle" letter-spacing="3">MODEST LUXE</text></svg>',
+                                    desc: "AT Luxe Gold"
+                                  },
+                                  {
+                                    name: "Royal Emerald",
+                                    url: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="%23064e3b"/><circle cx="50" cy="50" r="42" fill="none" stroke="%23ecfdf5" stroke-width="1"/><text x="50" y="59" font-family="Georgia, serif" font-size="28" font-style="italic" font-weight="bold" fill="%23ecfdf5" text-anchor="middle">H</text><text x="50" y="76" font-family="sans-serif" font-size="5.5" font-weight="700" fill="%23ecfdf5" text-anchor="middle" letter-spacing="2.5">HAWLET</text></svg>',
+                                    desc: "Royal Emerald"
+                                  },
+                                  {
+                                    name: "Modest Rose",
+                                    url: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="%23fdf2f8"/><circle cx="50" cy="50" r="43" fill="none" stroke="%23db2777" stroke-width="2"/><path d="M50,25 C55,40 68,45 50,75 C32,45 45,40 50,25 Z" fill="%23db2777" opacity="0.85"/><text x="50" y="86" font-family="sans-serif" font-size="6" font-weight="900" fill="%23831843" text-anchor="middle" letter-spacing="3">BOUTIQUE</text></svg>',
+                                    desc: "Modest Rose"
+                                  }
+                                ].map((preset) => {
+                                  const isActive = localLogoUrl === preset.url;
+                                  return (
+                                    <button
+                                      key={preset.name}
+                                      type="button"
+                                      onClick={() => {
+                                        setLocalLogoUrl(preset.url);
+                                        triggerToast(`✨ Selected the "${preset.name}" preset style! Remember to Save.`);
+                                      }}
+                                      className={`flex flex-col items-center p-1.5 border rounded-sm transition-all relative ${
+                                        isActive 
+                                          ? "border-[#ff4970] bg-[#fff5f6] ring-1 ring-[#ff4970]" 
+                                          : "border-stone-200 bg-white hover:border-stone-400 hover:bg-stone-50"
+                                      }`}
+                                    >
+                                      <div className="w-10 h-10 rounded-full overflow-hidden border border-stone-150 shadow-sm mb-1 bg-stone-50 flex items-center justify-center">
+                                        <img
+                                          src={preset.url}
+                                          alt={preset.name}
+                                          className="w-full h-full object-cover rounded-full"
+                                          onError={(e) => {
+                                            (e.target as HTMLImageElement).src = "/src/assets/images/hawlet_new_logo_1782190913429.jpg";
+                                          }}
+                                        />
+                                      </div>
+                                      <span className="text-[8px] font-bold text-stone-600 text-center leading-none truncate w-full">{preset.name}</span>
+                                      {isActive && (
+                                        <div className="absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-full bg-[#ff4970] flex items-center justify-center">
+                                          <Check size={6} className="text-white font-black stroke-[4]" />
+                                        </div>
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between text-[9px] pt-1.5">
                               <button
                                 type="button"
                                 onClick={() => {
@@ -4021,14 +4310,16 @@ export default function AdminPanelModal({
                               e.preventDefault();
                               const file = e.dataTransfer.files?.[0];
                               if (file) {
-                                const reader = new FileReader();
-                                reader.onload = (event) => {
-                                  if (event.target?.result) {
-                                    setSlideForm({...slideForm, imageUrl: event.target.result as string});
-                                    triggerToast("📸 Local slide photo uploaded and converted successfully!");
-                                  }
-                                };
-                                reader.readAsDataURL(file);
+                                triggerToast("⏳ Uploading slide photo...");
+                                uploadImageToCloudinary(file)
+                                  .then((url) => {
+                                    setSlideForm({...slideForm, imageUrl: url});
+                                    triggerToast("📸 Slide photo processed successfully!");
+                                  })
+                                  .catch((err) => {
+                                    console.error(err);
+                                    triggerToast("❌ Failed to process slide photo.");
+                                  });
                               }
                             }}
                           >
@@ -4039,14 +4330,16 @@ export default function AdminPanelModal({
                               onChange={(e) => {
                                 const file = e.target.files?.[0];
                                 if (file) {
-                                  const reader = new FileReader();
-                                  reader.onload = (event) => {
-                                    if (event.target?.result) {
-                                      setSlideForm({...slideForm, imageUrl: event.target.result as string});
-                                      triggerToast("📸 Local slide photo uploaded and converted successfully!");
-                                    }
-                                  };
-                                  reader.readAsDataURL(file);
+                                  triggerToast("⏳ Uploading slide photo...");
+                                  uploadImageToCloudinary(file)
+                                    .then((url) => {
+                                      setSlideForm({...slideForm, imageUrl: url});
+                                      triggerToast("📸 Slide photo processed successfully!");
+                                    })
+                                    .catch((err) => {
+                                      console.error(err);
+                                      triggerToast("❌ Failed to process slide photo.");
+                                    });
                                 }
                               }}
                             />
@@ -4281,14 +4574,16 @@ export default function AdminPanelModal({
                               e.preventDefault();
                               const file = e.dataTransfer.files?.[0];
                               if (file) {
-                                const reader = new FileReader();
-                                reader.onload = (event) => {
-                                  if (event.target?.result) {
-                                    setCategoryForm({...categoryForm, imageUrl: event.target.result as string});
-                                    triggerToast("📸 Category image uploaded and converted!");
-                                  }
-                                };
-                                reader.readAsDataURL(file);
+                                triggerToast("⏳ Uploading category image...");
+                                uploadImageToCloudinary(file)
+                                  .then((url) => {
+                                    setCategoryForm({...categoryForm, imageUrl: url});
+                                    triggerToast("📸 Category photo processed successfully!");
+                                  })
+                                  .catch((err) => {
+                                    console.error(err);
+                                    triggerToast("❌ Failed to process category photo.");
+                                  });
                               }
                             }}
                           >
@@ -4299,14 +4594,16 @@ export default function AdminPanelModal({
                               onChange={(e) => {
                                 const file = e.target.files?.[0];
                                 if (file) {
-                                  const reader = new FileReader();
-                                  reader.onload = (event) => {
-                                    if (event.target?.result) {
-                                      setCategoryForm({...categoryForm, imageUrl: event.target.result as string});
-                                      triggerToast("📸 Category image uploaded and converted!");
-                                    }
-                                  };
-                                  reader.readAsDataURL(file);
+                                  triggerToast("⏳ Uploading category image...");
+                                  uploadImageToCloudinary(file)
+                                    .then((url) => {
+                                      setCategoryForm({...categoryForm, imageUrl: url});
+                                      triggerToast("📸 Category photo processed successfully!");
+                                    })
+                                    .catch((err) => {
+                                      console.error(err);
+                                      triggerToast("❌ Failed to process category photo.");
+                                    });
                                 }
                               }}
                             />
@@ -4854,6 +5151,7 @@ export default function AdminPanelModal({
           )}
         </motion.div>
       </div>
+      )}
     </AnimatePresence>
   );
 }

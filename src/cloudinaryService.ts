@@ -17,10 +17,26 @@ const DEFAULT_UPLOAD_PRESET = "ml_default";
 const DEFAULT_API_KEY = "519148224756778";
 const DEFAULT_API_SECRET = "aDFsCMbERz-MevSguHZUKnJ4QzQ";
 
+// Dynamic in-memory configuration cache
+let activeCloudinaryConfig: CloudinaryConfig | null = null;
+
+export function setActiveCloudinaryConfig(config: CloudinaryConfig): void {
+  activeCloudinaryConfig = config;
+}
+
 /**
- * Gets the current Cloudinary configuration from localStorage or defaults.
+ * Gets the current Cloudinary configuration from in-memory cache, localStorage, or defaults.
  */
 export function getCloudinaryConfig(): CloudinaryConfig {
+  if (activeCloudinaryConfig && activeCloudinaryConfig.cloudName) {
+    return {
+      cloudName: activeCloudinaryConfig.cloudName,
+      uploadPreset: activeCloudinaryConfig.uploadPreset || DEFAULT_UPLOAD_PRESET,
+      apiKey: activeCloudinaryConfig.apiKey || DEFAULT_API_KEY,
+      apiSecret: activeCloudinaryConfig.apiSecret || DEFAULT_API_SECRET,
+    };
+  }
+
   try {
     const stored = localStorage.getItem("hawlet_cloudinary_config");
     if (stored) {
@@ -63,6 +79,76 @@ async function sha1(str: string): Promise<string> {
 }
 
 /**
+ * Compresses an image file using an HTML5 Canvas, returning a small, fast JPEG Data URL.
+ */
+export async function compressImage(file: File, maxWidth = 1000, maxHeight = 1000, quality = 0.7): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (typeof window === "undefined" || !window.FileReader || !window.HTMLCanvasElement) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        if (typeof reader.result === "string") resolve(reader.result);
+        else reject(new Error("Failed to read file"));
+      };
+      reader.onerror = () => reject(new Error("FileReader error"));
+      reader.readAsDataURL(file);
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const canvas = document.createElement("canvas");
+          let width = img.width;
+          let height = img.height;
+
+          if (width > height) {
+            if (width > maxWidth) {
+              height *= maxWidth / width;
+              width = maxWidth;
+            }
+          } else {
+            if (height > maxHeight) {
+              width *= maxHeight / height;
+              height = maxHeight;
+            }
+          }
+
+          canvas.width = width;
+          canvas.height = height;
+
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            resolve(event.target?.result as string);
+            return;
+          }
+
+          ctx.drawImage(img, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL("image/jpeg", quality);
+          resolve(dataUrl);
+        } catch (e) {
+          console.warn("Canvas compression failed, falling back to raw data URL:", e);
+          resolve(event.target?.result as string);
+        }
+      };
+      img.onerror = () => {
+        console.warn("Image load failed for compression, falling back to raw reader");
+        const fallbackReader = new FileReader();
+        fallbackReader.onloadend = () => {
+          if (typeof fallbackReader.result === "string") resolve(fallbackReader.result);
+          else reject(new Error("Failed to read file"));
+        };
+        fallbackReader.readAsDataURL(file);
+      };
+      img.src = event.target?.result as string;
+    };
+    reader.onerror = () => reject(new Error("File read error"));
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
  * Uploads a file to Cloudinary and returns the secure URL.
  * Fallbacks gracefully if the network is offline or credentials are not configured.
  */
@@ -74,8 +160,25 @@ export async function uploadImageToCloudinary(file: File): Promise<string> {
     throw new Error("No file selected for upload.");
   }
 
+  let compressedBase64: string;
+  try {
+    // Pre-compress the image to extremely lightweight size
+    compressedBase64 = await compressImage(file, 1000, 1000, 0.7);
+  } catch (compressError) {
+    console.warn("Compression failed, reading raw file:", compressError);
+    compressedBase64 = await new Promise<string>((resolve, reject) => {
+      const r = new FileReader();
+      r.onloadend = () => {
+        if (typeof r.result === "string") resolve(r.result);
+        else reject(new Error("FileReader raw failed"));
+      };
+      r.onerror = () => reject(new Error("FileReader error"));
+      r.readAsDataURL(file);
+    });
+  }
+
   const formData = new FormData();
-  formData.append("file", file);
+  formData.append("file", compressedBase64); // Cloudinary accepts Base64 data URLs perfectly
 
   try {
     if (apiKey && apiSecret) {
@@ -112,20 +215,7 @@ export async function uploadImageToCloudinary(file: File): Promise<string> {
       throw new Error("Invalid response format from Cloudinary.");
     }
   } catch (error: any) {
-    console.warn("Cloudinary direct upload failed, attempting fallback to base64 data URL for instant simulation:", error);
-    
-    // Fallback: convert file to Base64/DataURL so the app never crashes and they can still add products
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        if (typeof reader.result === "string") {
-          resolve(reader.result);
-        } else {
-          reject(new Error(error.message || "Failed to parse file."));
-        }
-      };
-      reader.onerror = () => reject(new Error("File reading error."));
-      reader.readAsDataURL(file);
-    });
+    console.warn("Cloudinary direct upload failed, returning pre-compressed base64 data URL for database safety:", error);
+    return compressedBase64;
   }
 }

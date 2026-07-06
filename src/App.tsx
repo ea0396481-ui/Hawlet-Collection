@@ -30,402 +30,256 @@ import Newsletter from './components/Newsletter';
 import SubscribePopup from './components/SubscribePopup';
 import Footer from './components/Footer';
 import AdminPanelModal from './components/AdminPanelModal';
+import { setActiveCloudinaryConfig } from './cloudinaryService';
+
+import { 
+  testConnection, 
+  seedFirestoreIfEmpty, 
+  subscribeToCollection, 
+  subscribeToDocument, 
+  subscribeToCart, 
+  subscribeToWishlist,
+  saveProduct,
+  deleteProduct,
+  saveCategory,
+  deleteCategory,
+  saveReview,
+  deleteReview,
+  saveBlogPost,
+  deleteBlogPost,
+  saveHeroSlide,
+  deleteHeroSlide,
+  saveOrder,
+  deleteOrder,
+  saveInquiry,
+  deleteInquiry,
+  saveUserCart,
+  saveUserWishlist,
+  saveGeneralSettings,
+  saveInstagramSettings,
+  saveStoreConfig
+} from './firestoreService';
 
 export default function App() {
-  // --- Persistent Storage State Synchronizers ---
-  const [cart, setCart] = useState<CartItem[]>(() => {
-    try {
-      const stored = localStorage.getItem('abayatopia_cart');
-      return stored ? JSON.parse(stored) : [];
-    } catch {
-      return [];
-    }
-  });
+  // --- Connection & Sync Status States ---
+  const [connectionStatus, setConnectionStatus] = useState<'connecting' | 'connected' | 'offline' | 'error'>('connecting');
+  const [isOnline, setIsOnline] = useState<boolean>(typeof window !== 'undefined' ? window.navigator.onLine : true);
 
-  const [wishlist, setWishlist] = useState<Product[]>(() => {
+  // --- Device ID for Guest users ---
+  const [deviceId] = useState<string>(() => {
     try {
-      const stored = localStorage.getItem('abayatopia_wishlist');
-      return stored ? JSON.parse(stored) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const [reviews, setReviews] = useState<Review[]>(() => {
-    try {
-      const stored = localStorage.getItem('abayatopia_reviews');
-      return stored ? JSON.parse(stored) : INITIAL_REVIEWS;
-    } catch {
-      return INITIAL_REVIEWS;
-    }
-  });
-
-  const [productsList, setProductsList] = useState<Product[]>(() => {
-    try {
-      const stored = localStorage.getItem('abayatopia_products');
-      if (stored) {
-        const parsed = JSON.parse(stored) as Product[];
-        return parsed.map(p => {
-          const match = PRODUCTS.find(orig => orig.id === p.id);
-          return {
-            ...p,
-            quantity: p.quantity !== undefined ? p.quantity : (match?.quantity ?? 10)
-          };
-        });
+      let id = localStorage.getItem('abayatopia_device_id');
+      if (!id) {
+        id = 'device_' + Math.random().toString(36).substring(2, 15) + Date.now().toString(36);
+        localStorage.setItem('abayatopia_device_id', id);
       }
-      return PRODUCTS;
+      return id;
     } catch {
-      return PRODUCTS;
+      return 'device_temp_' + Date.now();
     }
   });
 
-  const [postsList, setPostsList] = useState<BlogPost[]>(() => {
-    try {
-      const stored = localStorage.getItem('abayatopia_posts');
-      return stored ? JSON.parse(stored) : RECENT_POSTS;
-    } catch {
-      return RECENT_POSTS;
-    }
+  // Authentication & Toast states
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const triggerToast = (msg: string) => {
+    setToastMsg(msg);
+  };
+
+  // --- Real-time Firestore State Management ---
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [wishlist, setWishlist] = useState<Product[]>([]);
+  const [reviews, setReviews] = useState<Review[]>(INITIAL_REVIEWS);
+  const [productsList, setProductsList] = useState<Product[]>(PRODUCTS);
+  const [postsList, setPostsList] = useState<BlogPost[]>(RECENT_POSTS);
+  const [slidesList, setSlidesList] = useState<HeroSlide[]>([]);
+  const [categoriesList, setCategoriesList] = useState<Category[]>(CATEGORIES);
+  const [ordersList, setOrdersList] = useState<any[]>([]);
+  const [inquiriesList, setInquiriesList] = useState<any[]>([]);
+  
+  const [socialLinks, setSocialLinks] = useState<{ instagram: string; facebook: string; tiktok: string; imo?: string }>({
+    instagram: "https://www.instagram.com/reel/DS68o7DDUOG/?igsh=MTAwZWplZ2NubWN2YQ==",
+    facebook: "https://www.facebook.com/share/r/1H81qaGfBg/",
+    tiktok: "https://vm.tiktok.com/ZSCewesYF/",
+    imo: ""
   });
+  const [telegramRecipient, setTelegramRecipient] = useState<string>("meymunamohammed");
+  const [cbeAccount, setCbeAccount] = useState<string>("1000551234567");
+  const [telebirrNumber, setTelebirrNumber] = useState<string>("0912345678");
+  const [logoUrl, setLogoUrl] = useState<string>("/src/assets/images/hawlet_new_logo_1782190913429.jpg");
+  
+  const [instagramPosts, setInstagramPosts] = useState<InstagramPost[]>([]);
+  const [instagramAccessToken, setInstagramAccessToken] = useState<string>("");
+  const [instagramHandle, setInstagramHandle] = useState<string>("hawletcollection");
+  const [lowStockThreshold, setLowStockThreshold] = useState<number>(5);
 
-  const [slidesList, setSlidesList] = useState<HeroSlide[]>(() => {
-    try {
-      const stored = localStorage.getItem('abayatopia_slides');
-      if (stored) return JSON.parse(stored);
-    } catch (_) {}
-    return [
-      {
-        id: "slide-1",
-        category: "EXCLUSIVE SEASON EVENT",
-        subtitle: "15 Until 30 June 2026",
-        title: "Mid Year Sale",
-        ctaText: "EXPLORE SALE",
-        imageUrl: "https://images.unsplash.com/photo-1509631179647-0177331693ae?auto=format&fit=crop&w=1920&q=85",
-        note: "Enjoy 15% OFF all regular-priced abayas. Excludes linen material.",
-        waxSeal: true
-      },
-      {
-        id: "slide-2",
-        category: "NEW LAUNCH MATTERS",
-        subtitle: "One Pair, Years of Wear",
-        title: "The Earthbound Essence",
-        ctaText: "EXPLORE COLLECTION",
-        subCtaText: "THE LOOKBOOK",
-        imageUrl: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=1920&q=85",
-        note: "Tailored sustainably using our bespoke premium flax linen blends styled with love."
-      },
-      {
-        id: "slide-3",
-        category: "MAJESTIC DRAPE EXPERT",
-        subtitle: "Watercolour Fluid Silk & Airy Weaves",
-        title: "Ocean Breeze",
-        ctaText: "VIEW WATERCOLOUR",
-        imageUrl: "https://images.unsplash.com/photo-1621184455862-c163dfb30e0f?auto=format&fit=crop&w=1920&q=85",
-        note: "A spectacular celebration of flowing drapes, pastel watercolors, and majestic silhouettes."
-      }
-    ];
-  });
-
-  const [categoriesList, setCategoriesList] = useState<Category[]>(() => {
-    try {
-      const stored = localStorage.getItem('abayatopia_categories');
-      return stored ? JSON.parse(stored) : CATEGORIES;
-    } catch {
-      return CATEGORIES;
-    }
-  });
-
-  const [ordersList, setOrdersList] = useState<any[]>(() => {
-    try {
-      const stored = localStorage.getItem('abayatopia_orders');
-      if (stored) return JSON.parse(stored);
-      
-      return [
-        {
-          id: "AT-2026-891043",
-          fullName: "Fatima Mohammed",
-          email: "fatima.m@gmail.com",
-          phone: "+251 911 324 551",
-          address: "Bole Subcity, Kebele 12, Block 41",
-          city: "Addis Ababa",
-          paymentMethod: "telebirr",
-          totalAmount: 7617,
-          items: [{ name: "Amaani Embroidered Black Open Abaya", price: 7617, quantity: 1 }],
-          date: "2026-06-08",
-          status: "Delivered"
-        },
-        {
-          id: "AT-2026-118402",
-          fullName: "Mahlet Tesfaye",
-          email: "mahlet.tesfaye@yahoo.com",
-          phone: "+251 922 411 902",
-          address: "Megenagna, Ring Road Area",
-          city: "Addis Ababa",
-          paymentMethod: "cbe",
-          totalAmount: 17800,
-          items: [{ name: "Dilshah Embellished Mauve Open Abaya", price: 8900, quantity: 2 }],
-          date: "2026-06-09",
-          status: "Pending"
-        }
-      ];
-    } catch {
-      return [];
-    }
-  });
-
-  const [inquiriesList, setInquiriesList] = useState<any[]>(() => {
-    try {
-      const stored = localStorage.getItem('abayatopia_inquiries');
-      if (stored) return JSON.parse(stored);
-
-      return [
-        {
-          id: "msg-1",
-          name: "Selamawit Kebede",
-          email: "selam.kebede@mail.com",
-          message: "በጣም የሚያምሩ አልባሳት ናቸው! ርዝመት 54 ለሆነ ቁመት መቼ ነው የሚገኘው?",
-          date: "2026-06-07"
-        },
-        {
-          id: "msg-2",
-          name: "Rubina Akhtar",
-          email: "rubina.ak@gmail.com",
-          message: "Can we order the Watercolour Butterfly Abaya with customized silver embroidery details on the chest?",
-          date: "2026-06-09"
-        }
-      ];
-    } catch {
-      return [];
-    }
-  });
-
-  const [socialLinks, setSocialLinks] = useState<{ instagram: string; facebook: string; tiktok: string; imo?: string }>(() => {
-    try {
-      const stored = localStorage.getItem('abayatopia_socials');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed.instagram === "https://instagram.com/hawletcollection" || parsed.instagram?.includes("hawletcollection")) {
-          parsed.instagram = "https://www.instagram.com/reel/DS68o7DDUOG/?igsh=MTAwZWplZ2NubWN2YQ==";
-        }
-        if (parsed.facebook === "https://facebook.com/hawletcollection" || parsed.facebook?.includes("hawletcollection")) {
-          parsed.facebook = "https://www.facebook.com/share/r/1H81qaGfBg/";
-        }
-        if (parsed.tiktok === "https://tiktok.com/@hawletcollection" || parsed.tiktok?.includes("hawletcollection")) {
-          parsed.tiktok = "https://vm.tiktok.com/ZSCewesYF/";
-        }
-        if (!parsed.imo) {
-          parsed.imo = "";
-        }
-        return parsed;
-      }
-    } catch (_) {}
-    return {
-      instagram: "https://www.instagram.com/reel/DS68o7DDUOG/?igsh=MTAwZWplZ2NubWN2YQ==",
-      facebook: "https://www.facebook.com/share/r/1H81qaGfBg/",
-      tiktok: "https://vm.tiktok.com/ZSCewesYF/",
-      imo: ""
+  // Online status listeners
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      setConnectionStatus('connected');
     };
-  });
+    const handleOffline = () => {
+      setIsOnline(false);
+      setConnectionStatus('offline');
+    };
 
-  const [telegramRecipient, setTelegramRecipient] = useState<string>(() => {
-    try {
-      const stored = localStorage.getItem('abayatopia_telegram');
-      if (stored) return stored;
-    } catch (_) {}
-    return "meymunamohammed";
-  });
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
 
-  const [cbeAccount, setCbeAccount] = useState<string>(() => {
-    try {
-      const stored = localStorage.getItem('abayatopia_cbe');
-      if (stored) return stored;
-    } catch (_) {}
-    return "1000551234567";
-  });
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
-  const [telebirrNumber, setTelebirrNumber] = useState<string>(() => {
-    try {
-      const stored = localStorage.getItem('abayatopia_telebirr');
-      if (stored) return stored;
-    } catch (_) {}
-    return "0912345678";
-  });
+  // Firebase initial test connection & data seeding
+  useEffect(() => {
+    let active = true;
 
-  const [instagramPosts, setInstagramPosts] = useState<InstagramPost[]>(() => {
-    try {
-      const stored = localStorage.getItem('abayatopia_instagram_posts');
-      if (stored) return JSON.parse(stored);
-    } catch (_) {}
-    return [
-      {
-        id: "insta-1",
-        imageUrl: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=800&q=85",
-        caption: "Our signature Amaani open abaya features custom floral calligraphy embroidery on the sleeve drape. Beautifully tailored using our premium medium-weight Zoom crepe, ideal for celebratory wearing. ✨ #modestfashion",
-        likes: 184,
-        comments: 24,
-        timestamp: new Date().toISOString(),
-        permalink: "https://www.instagram.com/p/C70_3R_is42/?igsh=MTAwZWplZ2NubWN2YQ==",
-        taggedProductIds: ["amaani-embroidered"]
-      },
-      {
-        id: "insta-2",
-        imageUrl: "https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&w=800&q=85",
-        caption: "Breathtaking hand-stitched crystal droplets across the shoulders of our Dilshah Embellished Mauve creation. Adding high-contrast sparkle and maximum drape weight. 🌿 #abaya #abayastyle",
-        likes: 142,
-        comments: 11,
-        timestamp: new Date().toISOString(),
-        permalink: "https://www.instagram.com/p/C76y3gRIs53/?igsh=MTAwZWplZ2NubWN2YQ==",
-        taggedProductIds: ["dilshah-embellished"]
-      },
-      {
-        id: "insta-3",
-        imageUrl: "https://images.unsplash.com/photo-1621184455862-c163dfb30e0f?auto=format&fit=crop&w=800&q=85",
-        caption: "Elegance defined. Our Sahara Embellished Closed Butterfly Abaya styled for a majestic silhouette and effortless modest grace. Now restocked in all sizes. 🐪✨ #abayacouture #sahara",
-        likes: 219,
-        comments: 31,
-        timestamp: new Date().toISOString(),
-        permalink: "https://www.instagram.com/p/C8Ar9r3Is64/?igsh=MTAwZWplZ2NubWN2YQ==",
-        taggedProductIds: ["sahara-embellished-closed"]
-      },
-      {
-        id: "insta-4",
-        imageUrl: "https://images.unsplash.com/photo-1609357605129-26f69add5d6e?auto=format&fit=crop&w=800&q=85",
-        caption: "Summer-breeze wearing. Our Denim Blue Soft Linen Mix Embroidered Butterfly offers comfortable fabric flow with structured sleeve crowns. Perfect for warm conditions! 🌾 #modestwear",
-        likes: 165,
-        comments: 17,
-        timestamp: new Date().toISOString(),
-        permalink: "https://www.instagram.com/p/C8G_3R_is75/?igsh=MTAwZWplZ2NubWN2YQ==",
-        taggedProductIds: ["denim-blue-linen"]
+    async function initFirebase() {
+      setConnectionStatus('connecting');
+      try {
+        const isConnected = await testConnection();
+        if (!active) return;
+        if (isConnected) {
+          setConnectionStatus('connected');
+          await seedFirestoreIfEmpty();
+        } else {
+          setConnectionStatus('error');
+        }
+      } catch (err) {
+        if (active) setConnectionStatus('error');
       }
-    ];
-  });
+    }
 
-  const [instagramAccessToken, setInstagramAccessToken] = useState<string>(() => {
-    try {
-      const stored = localStorage.getItem('abayatopia_instagram_token');
-      if (stored) return stored;
-    } catch (_) {}
-    return "";
-  });
+    initFirebase();
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  const [instagramHandle, setInstagramHandle] = useState<string>(() => {
-    try {
-      const stored = localStorage.getItem('abayatopia_instagram_handle');
-      if (stored) return stored;
-    } catch (_) {}
-    return "hawletcollection";
-  });
-
-  const [logoUrl, setLogoUrl] = useState<string>(() => {
-    try {
-      const stored = localStorage.getItem('abayatopia_logo_url');
-      if (stored) return stored;
-    } catch (_) {}
-    return "/src/assets/images/hawlet_new_logo_1782190913429.jpg";
-  });
-
+  // Subscribe to public collections & configuration documents in real-time
   useEffect(() => {
-    try {
-      localStorage.setItem('abayatopia_logo_url', logoUrl);
-    } catch (_) {}
-  }, [logoUrl]);
+    // 1. Products Catalog
+    const unsubProducts = subscribeToCollection<Product>('products', (data) => {
+      if (data) {
+        setProductsList(data);
+      }
+    });
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('abayatopia_socials', JSON.stringify(socialLinks));
-    } catch (_) {}
-  }, [socialLinks]);
+    // 2. Categories
+    const unsubCategories = subscribeToCollection<Category>('categories', (data) => {
+      if (data) {
+        setCategoriesList(data);
+      }
+    });
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('abayatopia_telegram', telegramRecipient);
-    } catch (_) {}
-  }, [telegramRecipient]);
+    // 3. Customer Reviews
+    const unsubReviews = subscribeToCollection<Review>('reviews', (data) => {
+      if (data) {
+        const sorted = [...data].sort((a, b) => b.date.localeCompare(a.date));
+        setReviews(sorted);
+      }
+    });
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('abayatopia_cbe', cbeAccount);
-    } catch (_) {}
-  }, [cbeAccount]);
+    // 4. Blog Posts
+    const unsubBlogs = subscribeToCollection<BlogPost>('blogs', (data) => {
+      if (data) {
+        setPostsList(data);
+      }
+    });
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('abayatopia_telebirr', telebirrNumber);
-    } catch (_) {}
-  }, [telebirrNumber]);
+    // 5. Hero Carousel Slides
+    const unsubSlides = subscribeToCollection<HeroSlide>('slides', (data) => {
+      if (data) {
+        setSlidesList(data);
+      }
+    });
 
-  // Keep state collections saved in localStorage
-  useEffect(() => {
-    try {
-      localStorage.setItem('abayatopia_cart', JSON.stringify(cart));
-    } catch (_) {}
-  }, [cart]);
+    // 8. General Boutique Configurations
+    const unsubGeneral = subscribeToDocument<any>('settings', 'general', (data) => {
+      if (data) {
+        if (data.socialLinks) setSocialLinks(data.socialLinks);
+        if (data.telegramRecipient) setTelegramRecipient(data.telegramRecipient);
+        if (data.cbeAccount) setCbeAccount(data.cbeAccount);
+        if (data.telebirrNumber) setTelebirrNumber(data.telebirrNumber);
+        if (data.logoUrl) setLogoUrl(data.logoUrl);
+        if (data.lowStockThreshold !== undefined) setLowStockThreshold(data.lowStockThreshold);
+        if (data.cloudinaryConfig) {
+          localStorage.setItem("hawlet_cloudinary_config", JSON.stringify(data.cloudinaryConfig));
+          setActiveCloudinaryConfig(data.cloudinaryConfig);
+        }
+      }
+    });
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('abayatopia_wishlist', JSON.stringify(wishlist));
-    } catch (_) {}
-  }, [wishlist]);
+    // 9. Instagram Feed Settings
+    const unsubInsta = subscribeToDocument<any>('settings', 'instagram', (data) => {
+      if (data) {
+        if (data.posts) setInstagramPosts(data.posts);
+        if (data.accessToken !== undefined) setInstagramAccessToken(data.accessToken);
+        if (data.handle) setInstagramHandle(data.handle);
+      }
+    });
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('abayatopia_reviews', JSON.stringify(reviews));
-    } catch (_) {}
-  }, [reviews]);
+    return () => {
+      unsubProducts();
+      unsubCategories();
+      unsubReviews();
+      unsubBlogs();
+      unsubSlides();
+      unsubGeneral();
+      unsubInsta();
+    };
+  }, []);
 
+  // Subscribe to secure admin-only collections in real-time
   useEffect(() => {
-    try {
-      localStorage.setItem('abayatopia_products', JSON.stringify(productsList));
-    } catch (_) {}
-  }, [productsList]);
+    if (currentUser?.role !== 'admin') {
+      setOrdersList([]);
+      setInquiriesList([]);
+      return;
+    }
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('abayatopia_posts', JSON.stringify(postsList));
-    } catch (_) {}
-  }, [postsList]);
+    // 6. Orders Ledger
+    const unsubOrders = subscribeToCollection<any>('orders', (data) => {
+      if (data) {
+        setOrdersList(data);
+      }
+    });
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('abayatopia_orders', JSON.stringify(ordersList));
-    } catch (_) {}
-  }, [ordersList]);
+    // 7. Contact Inquiries / VIP Leads
+    const unsubInquiries = subscribeToCollection<any>('inquiries', (data) => {
+      if (data) {
+        setInquiriesList(data);
+      }
+    });
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('abayatopia_inquiries', JSON.stringify(inquiriesList));
-    } catch (_) {}
-  }, [inquiriesList]);
+    return () => {
+      unsubOrders();
+      unsubInquiries();
+    };
+  }, [currentUser]);
 
+  // Cart and Wishlist subscription (tied in real-time to User ID or Device ID)
   useEffect(() => {
-    try {
-      localStorage.setItem('abayatopia_slides', JSON.stringify(slidesList));
-    } catch (_) {}
-  }, [slidesList]);
+    const activeCartId = currentUser ? currentUser.uid : `guest_${deviceId}`;
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('abayatopia_categories', JSON.stringify(categoriesList));
-    } catch (_) {}
-  }, [categoriesList]);
+    const unsubCart = subscribeToCart(activeCartId, (items) => {
+      setCart(items);
+    });
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('abayatopia_instagram_posts', JSON.stringify(instagramPosts));
-    } catch (_) {}
-  }, [instagramPosts]);
+    const unsubWishlist = subscribeToWishlist(activeCartId, (items) => {
+      setWishlist(items);
+    });
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('abayatopia_instagram_token', instagramAccessToken);
-    } catch (_) {}
-  }, [instagramAccessToken]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('abayatopia_instagram_handle', instagramHandle);
-    } catch (_) {}
-  }, [instagramHandle]);
+    return () => {
+      unsubCart();
+      unsubWishlist();
+    };
+  }, [currentUser, deviceId]);
 
   // --- Filter and Navigation State Controllers ---
   const [selectedCategory, setSelectedCategory] = useState('all');
@@ -470,15 +324,6 @@ export default function App() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [wishlistOpen, setWishlistOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
-
-  // Authentication & Toast states
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
-
-  const triggerToast = (msg: string) => {
-    setToastMsg(msg);
-  };
 
   useEffect(() => {
     const unsubscribe = observeAuthState((profile) => {
@@ -535,7 +380,6 @@ export default function App() {
       localStorage.setItem('abayatopia_registered_name', leadName);
       localStorage.setItem('abayatopia_registered_contact', leadContact);
       
-      // Auto register lead into staff inquiries lists for console management
       const leadInquiry = {
         id: `lead-${Date.now()}`,
         name: leadName.trim(),
@@ -543,7 +387,7 @@ export default function App() {
         message: `🌟 Registered VIP Customer. Preferred contact coordinates: ${leadContact.trim()}`,
         date: new Date().toISOString().split('T')[0]
       };
-      setInquiriesList(prev => [leadInquiry, ...prev]);
+      saveInquiry(leadInquiry);
     } catch (err) {}
 
     setIsRegistered(true);
@@ -553,20 +397,24 @@ export default function App() {
   // --- Event Action Handlers ---
   const handleAddToCart = (product: Product, quantity: number, size: string, color: string) => {
     const itemId = `${product.id}-${size}-${color}`;
-    setCart((prev) => {
-      const exists = prev.find((item) => item.id === itemId);
-      if (exists) {
-        return prev.map((item) =>
-          item.id === itemId ? { ...item, quantity: item.quantity + quantity } : item
-        );
-      } else {
-        return [...prev, { id: itemId, product, quantity, selectedSize: size, selectedColor: color }];
-      }
+    const activeCartId = currentUser ? currentUser.uid : `guest_${deviceId}`;
+    
+    const exists = cart.find((item) => item.id === itemId);
+    let nextCart: CartItem[] = [];
+    if (exists) {
+      nextCart = cart.map((item) =>
+        item.id === itemId ? { ...item, quantity: item.quantity + quantity } : item
+      );
+    } else {
+      nextCart = [...cart, { id: itemId, product, quantity, selectedSize: size, selectedColor: color }];
+    }
+    
+    saveUserCart(activeCartId, nextCart).catch(err => {
+      console.error("Failed to sync cart:", err);
     });
   };
 
   const handleAddToCartDirect = (product: Product) => {
-    // Choose default configurations instantly
     const length = product.sizes[0] || "56";
     const shade = product.colors[0] || "Black";
     handleAddToCart(product, 1, length, shade);
@@ -574,31 +422,44 @@ export default function App() {
   };
 
   const handleUpdateQty = (itemId: string, newQty: number) => {
+    const activeCartId = currentUser ? currentUser.uid : `guest_${deviceId}`;
     if (newQty <= 0) {
       handleRemoveItem(itemId);
     } else {
-      setCart((prev) =>
-        prev.map((item) => (item.id === itemId ? { ...item, quantity: newQty } : item))
-      );
+      const nextCart = cart.map((item) => (item.id === itemId ? { ...item, quantity: newQty } : item));
+      saveUserCart(activeCartId, nextCart).catch(err => {
+        console.error("Failed to sync cart qty:", err);
+      });
     }
   };
 
   const handleRemoveItem = (itemId: string) => {
-    setCart((prev) => prev.filter((item) => item.id !== itemId));
+    const activeCartId = currentUser ? currentUser.uid : `guest_${deviceId}`;
+    const nextCart = cart.filter((item) => item.id !== itemId);
+    saveUserCart(activeCartId, nextCart).catch(err => {
+      console.error("Failed to sync cart removal:", err);
+    });
   };
 
   const handleClearCart = () => {
-    setCart([]);
+    const activeCartId = currentUser ? currentUser.uid : `guest_${deviceId}`;
+    saveUserCart(activeCartId, []).catch(err => {
+      console.error("Failed to sync cart clear:", err);
+    });
   };
 
   const handleToggleWishlist = (product: Product) => {
-    setWishlist((prev) => {
-      const exists = prev.find((item) => item.id === product.id);
-      if (exists) {
-        return prev.filter((item) => item.id !== product.id);
-      } else {
-        return [...prev, product];
-      }
+    const activeCartId = currentUser ? currentUser.uid : `guest_${deviceId}`;
+    const exists = wishlist.find((item) => item.id === product.id);
+    let nextWishlist: Product[] = [];
+    if (exists) {
+      nextWishlist = wishlist.filter((item) => item.id !== product.id);
+    } else {
+      nextWishlist = [...wishlist, product];
+    }
+    
+    saveUserWishlist(activeCartId, nextWishlist).catch(err => {
+      console.error("Failed to sync wishlist:", err);
     });
   };
 
@@ -612,7 +473,300 @@ export default function App() {
       productName: newReviewData.productName,
       date: formattedDate
     };
-    setReviews((prev) => [newReview, ...prev]);
+    saveReview(newReview).then(() => {
+      triggerToast("✨ Review submitted and synchronized in real-time!");
+    }).catch(err => {
+      console.error("Failed to submit review:", err);
+    });
+  };
+
+  // --- Admin Real-time Firestore Sync Handlers ---
+  const handleUpdateProducts = async (updated: Product[]) => {
+    try {
+      const currentMap = new Map(productsList.map(p => [p.id, p]));
+      const updatedMap = new Map(updated.map(p => [p.id, p]));
+
+      for (const prod of updated) {
+        const existing = currentMap.get(prod.id);
+        if (!existing || JSON.stringify(existing) !== JSON.stringify(prod)) {
+          await saveProduct(prod);
+        }
+      }
+
+      for (const prod of productsList) {
+        if (!updatedMap.has(prod.id)) {
+          await deleteProduct(prod.id);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to sync products:", err);
+      throw err;
+    }
+  };
+
+  const handleUpdateCategories = async (updated: Category[]) => {
+    try {
+      const currentMap = new Map(categoriesList.map(c => [c.id, c]));
+      const updatedMap = new Map(updated.map(c => [c.id, c]));
+
+      for (const cat of updated) {
+        const existing = currentMap.get(cat.id);
+        if (!existing || JSON.stringify(existing) !== JSON.stringify(cat)) {
+          await saveCategory(cat);
+        }
+      }
+
+      for (const cat of categoriesList) {
+        if (!updatedMap.has(cat.id)) {
+          await deleteCategory(cat.id);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to sync categories:", err);
+      throw err;
+    }
+  };
+
+  const handleUpdateReviews = async (updated: Review[]) => {
+    try {
+      const currentMap = new Map(reviews.map(r => [r.id, r]));
+      const updatedMap = new Map(updated.map(r => [r.id, r]));
+
+      for (const rev of updated) {
+        const existing = currentMap.get(rev.id);
+        if (!existing || JSON.stringify(existing) !== JSON.stringify(rev)) {
+          await saveReview(rev);
+        }
+      }
+
+      for (const rev of reviews) {
+        if (!updatedMap.has(rev.id)) {
+          await deleteReview(rev.id);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to sync reviews:", err);
+      throw err;
+    }
+  };
+
+  const handleUpdatePosts = async (updated: BlogPost[]) => {
+    try {
+      const currentMap = new Map(postsList.map(b => [b.id, b]));
+      const updatedMap = new Map(updated.map(b => [b.id, b]));
+
+      for (const post of updated) {
+        const existing = currentMap.get(post.id);
+        if (!existing || JSON.stringify(existing) !== JSON.stringify(post)) {
+          await saveBlogPost(post);
+        }
+      }
+
+      for (const post of postsList) {
+        if (!updatedMap.has(post.id)) {
+          await deleteBlogPost(post.id);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to sync posts:", err);
+      throw err;
+    }
+  };
+
+  const handleUpdateSlides = async (updated: HeroSlide[]) => {
+    try {
+      const currentMap = new Map(slidesList.map(s => [s.id, s]));
+      const updatedMap = new Map(updated.map(s => [s.id, s]));
+
+      for (const slide of updated) {
+        const existing = currentMap.get(slide.id);
+        if (!existing || JSON.stringify(existing) !== JSON.stringify(slide)) {
+          await saveHeroSlide(slide);
+        }
+      }
+
+      for (const slide of slidesList) {
+        if (!updatedMap.has(slide.id)) {
+          await deleteHeroSlide(slide.id);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to sync slides:", err);
+      throw err;
+    }
+  };
+
+  const handleUpdateOrders = async (updated: any[]) => {
+    try {
+      const currentMap = new Map(ordersList.map(o => [o.id, o]));
+      const updatedMap = new Map(updated.map(o => [o.id, o]));
+
+      for (const order of updated) {
+        const existing = currentMap.get(order.id);
+        if (!existing || JSON.stringify(existing) !== JSON.stringify(order)) {
+          await saveOrder(order);
+        }
+      }
+
+      for (const order of ordersList) {
+        if (!updatedMap.has(order.id)) {
+          await deleteOrder(order.id);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to sync orders:", err);
+      throw err;
+    }
+  };
+
+  const handleUpdateInquiries = async (updated: any[]) => {
+    try {
+      const currentMap = new Map(inquiriesList.map(i => [i.id, i]));
+      const updatedMap = new Map(updated.map(i => [i.id, i]));
+
+      for (const inq of updated) {
+        const existing = currentMap.get(inq.id);
+        if (!existing || JSON.stringify(existing) !== JSON.stringify(inq)) {
+          await saveInquiry(inq);
+        }
+      }
+
+      for (const inq of inquiriesList) {
+        if (!updatedMap.has(inq.id)) {
+          await deleteInquiry(inq.id);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to sync inquiries:", err);
+      throw err;
+    }
+  };
+
+  const handleUpdateSocialLinks = async (newSocials: any) => {
+    setSocialLinks(newSocials);
+    try {
+      await saveGeneralSettings({
+        socialLinks: newSocials,
+        telegramRecipient,
+        cbeAccount,
+        telebirrNumber,
+        logoUrl,
+        lowStockThreshold
+      });
+    } catch (err) {
+      console.error("Failed to sync social links:", err);
+      throw err;
+    }
+  };
+
+  const handleUpdateTelegramRecipient = async (val: string) => {
+    setTelegramRecipient(val);
+    try {
+      await saveGeneralSettings({
+        socialLinks,
+        telegramRecipient: val,
+        cbeAccount,
+        telebirrNumber,
+        logoUrl,
+        lowStockThreshold
+      });
+    } catch (err) {
+      console.error("Failed to sync telegram recipient:", err);
+      throw err;
+    }
+  };
+
+  const handleUpdateCbeAccount = async (val: string) => {
+    setCbeAccount(val);
+    try {
+      await saveGeneralSettings({
+        socialLinks,
+        telegramRecipient,
+        cbeAccount: val,
+        telebirrNumber,
+        logoUrl,
+        lowStockThreshold
+      });
+    } catch (err) {
+      console.error("Failed to sync CBE account:", err);
+      throw err;
+    }
+  };
+
+  const handleUpdateTelebirrNumber = async (val: string) => {
+    setTelebirrNumber(val);
+    try {
+      await saveGeneralSettings({
+        socialLinks,
+        telegramRecipient,
+        cbeAccount,
+        telebirrNumber: val,
+        logoUrl,
+        lowStockThreshold
+      });
+    } catch (err) {
+      console.error("Failed to sync Telebirr number:", err);
+      throw err;
+    }
+  };
+
+  const handleUpdateLogoUrl = async (val: string) => {
+    setLogoUrl(val);
+    try {
+      await saveGeneralSettings({
+        socialLinks,
+        telegramRecipient,
+        cbeAccount,
+        telebirrNumber,
+        logoUrl: val,
+        lowStockThreshold
+      });
+    } catch (err) {
+      console.error("Failed to sync logo URL:", err);
+      throw err;
+    }
+  };
+
+  const handleUpdateInstagramPosts = async (posts: any[]) => {
+    setInstagramPosts(posts);
+    try {
+      await saveInstagramSettings({
+        posts,
+        accessToken: instagramAccessToken,
+        handle: instagramHandle
+      });
+    } catch (err) {
+      console.error("Failed to sync Instagram posts:", err);
+      throw err;
+    }
+  };
+
+  const handleUpdateInstagramAccessToken = async (val: string) => {
+    setInstagramAccessToken(val);
+    try {
+      await saveInstagramSettings({
+        posts: instagramPosts,
+        accessToken: val,
+        handle: instagramHandle
+      });
+    } catch (err) {
+      console.error("Failed to sync Instagram access token:", err);
+      throw err;
+    }
+  };
+
+  const handleUpdateInstagramHandle = async (val: string) => {
+    setInstagramHandle(val);
+    try {
+      await saveInstagramSettings({
+        posts: instagramPosts,
+        accessToken: instagramAccessToken,
+        handle: val
+      });
+    } catch (err) {
+      console.error("Failed to sync Instagram handle:", err);
+      throw err;
+    }
   };
 
   // Scroll viewport down smoothly to requested visual anchors
@@ -807,9 +961,14 @@ export default function App() {
       {/* 11. Complete coordinates footer */}
       <Footer
         onMessageSent={(newInquiry) => {
-          setInquiriesList(prev => [newInquiry, ...prev]);
+          saveInquiry(newInquiry).catch(err => {
+            console.error("Failed to sync contact inquiry:", err);
+          });
         }}
         socialLinks={socialLinks}
+        cbeAccount={cbeAccount}
+        telebirrNumber={telebirrNumber}
+        telegramRecipient={telegramRecipient}
       />
 
       {/* --- FLOATING OVERLAY DIALOGS --- */}
@@ -834,11 +993,11 @@ export default function App() {
         cartItems={cart}
         onClearCart={handleClearCart}
         telegramRecipient={telegramRecipient}
-        onUpdateTelegramRecipient={setTelegramRecipient}
+        onUpdateTelegramRecipient={handleUpdateTelegramRecipient}
         cbeAccount={cbeAccount}
         telebirrNumber={telebirrNumber}
-        onOrderCreated={(newOrder) => {
-          setOrdersList(prev => [newOrder, ...prev]);
+        onOrderCreated={async (newOrder) => {
+          await saveOrder(newOrder);
         }}
       />
 
@@ -847,35 +1006,35 @@ export default function App() {
         isOpen={adminOpen}
         onClose={() => setAdminOpen(false)}
         products={productsList}
-        onUpdateProducts={setProductsList}
+        onUpdateProducts={handleUpdateProducts}
         reviews={reviews}
-        onUpdateReviews={setReviews}
+        onUpdateReviews={handleUpdateReviews}
         posts={postsList}
-        onUpdatePosts={setPostsList}
+        onUpdatePosts={handleUpdatePosts}
         orders={ordersList}
-        onUpdateOrders={setOrdersList}
+        onUpdateOrders={handleUpdateOrders}
         inquiries={inquiriesList}
-        onUpdateInquiries={setInquiriesList}
+        onUpdateInquiries={handleUpdateInquiries}
         socialLinks={socialLinks}
-        onUpdateSocialLinks={setSocialLinks}
+        onUpdateSocialLinks={handleUpdateSocialLinks}
         telegramRecipient={telegramRecipient}
-        onUpdateTelegramRecipient={setTelegramRecipient}
+        onUpdateTelegramRecipient={handleUpdateTelegramRecipient}
         cbeAccount={cbeAccount}
-        onUpdateCbeAccount={setCbeAccount}
+        onUpdateCbeAccount={handleUpdateCbeAccount}
         telebirrNumber={telebirrNumber}
-        onUpdateTelebirrNumber={setTelebirrNumber}
+        onUpdateTelebirrNumber={handleUpdateTelebirrNumber}
         slides={slidesList}
-        onUpdateSlides={setSlidesList}
+        onUpdateSlides={handleUpdateSlides}
         categories={categoriesList}
-        onUpdateCategories={setCategoriesList}
+        onUpdateCategories={handleUpdateCategories}
         instagramPosts={instagramPosts}
-        onUpdateInstagramPosts={setInstagramPosts}
+        onUpdateInstagramPosts={handleUpdateInstagramPosts}
         instagramAccessToken={instagramAccessToken}
-        onUpdateInstagramAccessToken={setInstagramAccessToken}
+        onUpdateInstagramAccessToken={handleUpdateInstagramAccessToken}
         instagramHandle={instagramHandle}
-        onUpdateInstagramHandle={setInstagramHandle}
+        onUpdateInstagramHandle={handleUpdateInstagramHandle}
         logoUrl={logoUrl}
-        onUpdateLogoUrl={setLogoUrl}
+        onUpdateLogoUrl={handleUpdateLogoUrl}
       />
 
       {/* Auth Modal */}
@@ -1115,6 +1274,35 @@ export default function App() {
             </motion.div>
           </div>
         )}
+        {/* Real-time Connection Status Indicator */}
+        <div className="fixed bottom-4 left-4 z-40 font-sans pointer-events-none select-none">
+          <div className="bg-stone-900/95 backdrop-blur-md border border-stone-800 text-stone-200 text-[9px] font-black tracking-widest uppercase px-3 py-2 rounded-xs shadow-2xl flex items-center space-x-2 pointer-events-auto">
+            {connectionStatus === 'connected' && (
+              <>
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                <span className="text-stone-300">● Real-time Synced</span>
+              </>
+            )}
+            {connectionStatus === 'connecting' && (
+              <>
+                <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
+                <span className="text-amber-200 animate-pulse">Syncing Cloud...</span>
+              </>
+            )}
+            {connectionStatus === 'offline' && (
+              <>
+                <span className="w-2 h-2 rounded-full bg-stone-500 shrink-0" />
+                <span className="text-stone-400">Offline (Cached)</span>
+              </>
+            )}
+            {connectionStatus === 'error' && (
+              <>
+                <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                <span className="text-rose-400">Sync Delayed</span>
+              </>
+            )}
+          </div>
+        </div>
       </AnimatePresence>
     </div>
   );

@@ -84,10 +84,27 @@ export default function ProductQuickView({ product, onClose, onAddToCart }: Prod
     }, 1400);
   };
 
+  // Keyboard listeners for lightbox navigation (moved to top-level hook to comply with rules of hooks)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (!isLightboxOpen) return;
+      if (e.key === 'Escape') {
+        setIsLightboxOpen(false);
+      } else if (e.key === 'ArrowLeft') {
+        handlePrev();
+      } else if (e.key === 'ArrowRight') {
+        handleNext();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isLightboxOpen, activeIndex, allImages]);
+
   return (
-    <AnimatePresence>
-      {product && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto">
+    <>
+      <AnimatePresence>
+        {product && (
+          <div key="quickview-overlay-root" className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto">
         {/* Soft elegant sandstone backdrop */}
         <motion.div
           initial={{ opacity: 0 }}
@@ -437,30 +454,12 @@ export default function ProductQuickView({ product, onClose, onAddToCart }: Prod
         </motion.div>
       </div>
       )}
-
-      {/* Keyboard listeners for lightbox navigation */}
-      {(() => {
-        useEffect(() => {
-          const handleKeyDown = (e: KeyboardEvent) => {
-            if (!isLightboxOpen) return;
-            if (e.key === 'Escape') {
-              setIsLightboxOpen(false);
-            } else if (e.key === 'ArrowLeft') {
-              handlePrev();
-            } else if (e.key === 'ArrowRight') {
-              handleNext();
-            }
-          };
-          window.addEventListener('keydown', handleKeyDown);
-          return () => window.removeEventListener('keydown', handleKeyDown);
-        }, [isLightboxOpen, activeIndex, allImages]);
-        return null;
-      })()}
+      </AnimatePresence>
 
       {/* Premium Fullscreen Lightbox Modal */}
       <AnimatePresence>
         {isLightboxOpen && product && (
-          <div className="fixed inset-0 z-[120] flex flex-col items-center justify-between bg-stone-950/98 backdrop-blur-md select-none font-sans">
+          <div key="lightbox-overlay-root" className="fixed inset-0 z-[120] flex flex-col items-center justify-between bg-stone-950/98 backdrop-blur-md select-none font-sans">
             {/* Close handler backdrop */}
             <div className="absolute inset-0 z-0" onClick={() => setIsLightboxOpen(false)} />
 
@@ -571,6 +570,6 @@ export default function ProductQuickView({ product, onClose, onAddToCart }: Prod
           </div>
         )}
       </AnimatePresence>
-    </AnimatePresence>
+    </>
   );
 }

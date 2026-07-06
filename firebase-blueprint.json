@@ -1,0 +1,272 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Boutique product definition",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "price": { "type": "number" },
+        "originalPrice": { "type": "number" },
+        "imageUrl": { "type": "string" },
+        "images": { "type": "array" },
+        "rating": { "type": "number" },
+        "reviewsCount": { "type": "number" },
+        "description": { "type": "string" },
+        "features": { "type": "array" },
+        "isNew": { "type": "boolean" },
+        "isBestSeller": { "type": "boolean" },
+        "isFeatured": { "type": "boolean" },
+        "sizes": { "type": "array" },
+        "colors": { "type": "array" },
+        "quantity": { "type": "number" },
+        "zoomMaterial": { "type": "string" },
+        "sleeveEmbroidery": { "type": "string" },
+        "drapeWeight": { "type": "string" }
+      },
+      "required": ["id", "name", "category", "price", "imageUrl", "sizes", "colors"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Product category",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "nameAm": { "type": "string" },
+        "count": { "type": "number" },
+        "imageUrl": { "type": "string" },
+        "tagline": { "type": "string" }
+      },
+      "required": ["id", "name", "imageUrl"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Customer feedback and review",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "author": { "type": "string" },
+        "rating": { "type": "number" },
+        "text": { "type": "string" },
+        "productName": { "type": "string" },
+        "date": { "type": "string" }
+      },
+      "required": ["id", "author", "rating", "text", "productName", "date"]
+    },
+    "BlogPost": {
+      "title": "BlogPost",
+      "description": "Boutique fashion blog post",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "titleAm": { "type": "string" },
+        "excerpt": { "type": "string" },
+        "excerptAm": { "type": "string" },
+        "content": { "type": "string" },
+        "contentAm": { "type": "string" },
+        "date": { "type": "string" },
+        "readTime": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "category": { "type": "string" }
+      },
+      "required": ["id", "title", "excerpt", "content", "date", "imageUrl"]
+    },
+    "HeroSlide": {
+      "title": "HeroSlide",
+      "description": "Boutique carousel hero slide",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "category": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "title": { "type": "string" },
+        "ctaText": { "type": "string" },
+        "subCtaText": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "note": { "type": "string" },
+        "waxSeal": { "type": "boolean" }
+      },
+      "required": ["id", "title", "imageUrl", "ctaText"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer checkout order details",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "fullName": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "address": { "type": "string" },
+        "city": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "totalAmount": { "type": "number" },
+        "items": { "type": "array" },
+        "date": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["id", "fullName", "email", "phone", "address", "paymentMethod", "totalAmount", "items", "date", "status"]
+    },
+    "Inquiry": {
+      "title": "Inquiry",
+      "description": "Contact message or VIP registration inquiry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "message": { "type": "string" },
+        "date": { "type": "string" }
+      },
+      "required": ["id", "name", "email", "message", "date"]
+    },
+    "Cart": {
+      "title": "Cart",
+      "description": "User shopping cart state",
+      "type": "object",
+      "properties": {
+        "items": { "type": "array" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["items", "updatedAt"]
+    },
+    "Wishlist": {
+      "title": "Wishlist",
+      "description": "User wishlist state",
+      "type": "object",
+      "properties": {
+        "items": { "type": "array" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["items", "updatedAt"]
+    },
+    "Setting": {
+      "title": "Setting",
+      "description": "Store configuration and dynamic settings document",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string" },
+        "value": { "type": "object" }
+      },
+      "required": ["key", "value"]
+    },
+    "Coupon": {
+      "title": "Coupon",
+      "description": "Promotional discount coupon",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "code": { "type": "string" },
+        "type": { "type": "string" },
+        "value": { "type": "number" },
+        "expiryDate": { "type": "string" },
+        "usageLimit": { "type": "number" },
+        "usedCount": { "type": "number" },
+        "status": { "type": "string" }
+      },
+      "required": ["id", "code", "type", "value", "expiryDate", "status"]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Inventory movement log entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "type": { "type": "string" },
+        "quantity": { "type": "number" },
+        "warehouseId": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "reason": { "type": "string" }
+      },
+      "required": ["id", "productId", "productName", "type", "quantity", "timestamp"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Admin activity log entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "user": { "type": "string" },
+        "role": { "type": "string" },
+        "action": { "type": "string" },
+        "category": { "type": "string" }
+      },
+      "required": ["id", "timestamp", "user", "role", "action", "category"]
+    },
+    "Subscriber": {
+      "title": "Subscriber",
+      "description": "Newsletter subscriber",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "subscribedAt": { "type": "string" }
+      },
+      "required": ["email", "subscribedAt"]
+    }
+  },
+  "firestore": {
+    "products": {
+      "schema": "Product",
+      "description": "Collection of products in the boutique catalog"
+    },
+    "categories": {
+      "schema": "Category",
+      "description": "Collection of boutique categories"
+    },
+    "reviews": {
+      "schema": "Review",
+      "description": "Customer reviews and feedback on products"
+    },
+    "blogs": {
+      "schema": "BlogPost",
+      "description": "Boutique fashion blogs"
+    },
+    "slides": {
+      "schema": "HeroSlide",
+      "description": "Hero slideshow carousel slides"
+    },
+    "orders": {
+      "schema": "Order",
+      "description": "Customer orders made in the shop"
+    },
+    "inquiries": {
+      "schema": "Inquiry",
+      "description": "Inquiries, contact submissions, and VIP leads"
+    },
+    "carts": {
+      "schema": "Cart",
+      "description": "Real-time user carts keyed by user ID or device ID"
+    },
+    "wishlists": {
+      "schema": "Wishlist",
+      "description": "Real-time user wishlists keyed by user ID or device ID"
+    },
+    "settings": {
+      "schema": "Setting",
+      "description": "Key-value configuration documents for socials, branding, threshold, etc."
+    },
+    "coupons": {
+      "schema": "Coupon",
+      "description": "Promotional discount coupons"
+    },
+    "stock_movements": {
+      "schema": "StockMovement",
+      "description": "Inventory changes ledger"
+    },
+    "admin_logs": {
+      "schema": "ActivityLog",
+      "description": "Audit trail of admin operations"
+    },
+    "subscribers": {
+      "schema": "Subscriber",
+      "description": "Boutique newsletter subscribers"
+    }
+  }
+}

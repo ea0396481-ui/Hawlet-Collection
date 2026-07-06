@@ -46,8 +46,6 @@ export default function CheckoutModal({
   telebirrNumber,
   onOrderCreated
 }: CheckoutModalProps) {
-  if (!isOpen) return null;
-
   const [step, setStep] = useState<CheckoutStep>('shipping');
   const [formData, setFormData] = useState({
     fullName: '',
@@ -190,7 +188,8 @@ export default function CheckoutModal({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto font-sans text-left">
+      {isOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto font-sans text-left">
         {/* Backdrop filter overlay */}
         <motion.div
           initial={{ opacity: 0 }}
@@ -853,6 +852,7 @@ export default function CheckoutModal({
           )}
         </motion.div>
       </div>
+      )}
     </AnimatePresence>
   );
 }

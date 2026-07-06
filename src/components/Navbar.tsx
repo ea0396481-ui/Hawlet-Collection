@@ -160,15 +160,15 @@ export default function Navbar({
           </button>
 
           {/* Left-aligned Group: Brand Logo & Title, and Search Bar */}
-          <div className="flex items-center space-x-6 md:space-x-10 lg:space-x-12 flex-1 justify-center sm:justify-start">
+          <div className="flex items-center space-x-3.5 md:space-x-10 lg:space-x-12 flex-1 justify-center sm:justify-start">
             {/* Logo Brand Title with New Logo Icon & Elegant Typography */}
             <div className="flex items-center">
               <button
                 onClick={() => { onCategorySelect("all"); onNavigateToSection("hero-carousel"); }}
-                className="group flex items-center space-x-3.5 focus:outline-none cursor-pointer"
+                className="group flex items-center space-x-2.5 sm:space-x-3.5 focus:outline-none cursor-pointer"
                 id="brand-logo"
               >
-                <div className="w-10 h-10 md:w-16 md:h-16 rounded-full border border-[#ff4d6d]/20 overflow-hidden shrink-0 shadow-sm relative bg-white flex items-center justify-center transition-transform group-hover:scale-105 duration-200">
+                <div className="w-8 h-8 sm:w-11 sm:h-11 md:w-16 md:h-16 rounded-full border border-[#ff4d6d]/20 overflow-hidden shrink-0 shadow-sm relative bg-white flex items-center justify-center transition-transform group-hover:scale-105 duration-200">
                   <img
                     src={logoUrl || logoImg}
                     alt="Hawlet Collection Logo Icon"
@@ -178,10 +178,10 @@ export default function Navbar({
                 </div>
 
                 <div className="flex flex-col items-start leading-none text-left">
-                  <span className="text-[#c9184a] group-hover:text-[#ff4d6d] font-editorial italic text-2xl md:text-3.5xl lowercase tracking-[0.03em] leading-tight font-light transition-colors duration-200">
-                    hawlet collection
+                  <span className="text-[#c9184a] group-hover:text-[#ff4d6d] font-editorial italic text-[15px] min-[360px]:text-[17px] min-[400px]:text-[18px] sm:text-2xl md:text-3.5xl tracking-[0.01em] leading-tight font-normal transition-colors duration-200 whitespace-nowrap capitalize">
+                    Hawlet Collection
                   </span>
-                  <span className="text-[9px] md:text-[10px] font-sans font-black tracking-[0.45em] text-[#ff8fab] uppercase mt-1 select-none">
+                  <span className="text-[7.5px] min-[360px]:text-[8.5px] sm:text-[10px] md:text-[11px] font-sans font-extrabold tracking-[0.15em] sm:tracking-[0.35em] text-[#ff8fab] uppercase mt-0.5 sm:mt-1 select-none whitespace-nowrap">
                     {t.brandLabel}
                   </span>
                 </div>
@@ -206,7 +206,7 @@ export default function Navbar({
           </div>
 
           {/* Icons Deck (Right Side of Brand Title) */}
-          <div className="flex items-center space-x-3 md:space-x-5 justify-end">
+          <div className="flex items-center space-x-1.5 min-[360px]:space-x-2 sm:space-x-4 justify-end">
             {/* Mobile search toggle */}
             <button
               onClick={() => setShowSearchInput(!showSearchInput)}
@@ -222,7 +222,7 @@ export default function Navbar({
             {/* Profile trigger */}
             <button
               onClick={onOpenAuth}
-              className="text-stone-700 hover:text-stone-950 p-1.5 transition-colors relative focus:outline-none cursor-pointer"
+              className="hidden sm:inline-flex text-stone-700 hover:text-stone-950 p-1.5 transition-colors relative focus:outline-none cursor-pointer"
               title={currentUser ? `Logged in as ${currentUser.displayName || 'User'}` : "Your Account Profile"}
               aria-label="View user profile account settings"
               id="profile-trigger-btn"
@@ -354,9 +354,55 @@ export default function Navbar({
               <X size={18} />
             </button>
 
-            <span className="text-[#ff8fab] font-editorial italic text-2xl lowercase tracking-[0.1em] mb-8 select-none block text-left">
-              hawlet collection
+            <span className="text-[#ff8fab] font-editorial italic text-2xl capitalize tracking-[0.05em] mb-4 select-none block text-left">
+              Hawlet Collection
             </span>
+
+            {/* Mobile Sidebar Auth/Profile Status */}
+            <div className="mb-6 pb-6 border-b border-stone-850 text-left flex items-center space-x-3">
+              {currentUser ? (
+                <>
+                  <div className="w-9 h-9 rounded-full bg-pink-900 border border-pink-500/30 flex items-center justify-center font-serif text-white text-sm font-bold uppercase overflow-hidden shrink-0">
+                    {currentUser.photoURL ? (
+                      <img src={currentUser.photoURL} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    ) : (
+                      currentUser.displayName ? currentUser.displayName[0] : "U"
+                    )}
+                  </div>
+                  <div className="flex flex-col min-w-0">
+                    <span className="text-[9px] text-stone-500 font-sans tracking-wider uppercase font-bold leading-none">Welcome back</span>
+                    <span className="text-xs font-semibold text-white tracking-wide truncate mt-0.5">{currentUser.displayName || 'Client'}</span>
+                    <button
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onOpenAuth();
+                      }}
+                      className="text-[9px] text-[#ff8fab] hover:text-[#ff4d6d] font-sans tracking-wider uppercase font-black mt-1 text-left focus:outline-none cursor-pointer"
+                    >
+                      MANAGE ACCOUNT
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="w-9 h-9 rounded-full bg-stone-900 border border-stone-800 flex items-center justify-center text-stone-400 shrink-0">
+                    <User size={16} />
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-[9px] text-stone-500 font-sans tracking-wider uppercase font-bold leading-none">Guest Shopper</span>
+                    <button
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onOpenAuth();
+                      }}
+                      className="text-[9.5px] text-[#ff8fab] hover:text-[#ff4d6d] font-sans tracking-widest uppercase font-black mt-1.5 text-left focus:outline-none cursor-pointer"
+                    >
+                      SIGN IN / REGISTER
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
 
             {/* Menu options list */}
             <ul className="text-left space-y-5 text-xs uppercase tracking-[0.2em] font-medium font-sans">

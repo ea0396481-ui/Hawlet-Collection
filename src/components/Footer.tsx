@@ -31,9 +31,18 @@ const Imo = ({ size = 14, className = "" }: { size?: number; className?: string 
 interface FooterProps {
   onMessageSent?: (msg: { id: string; name: string; email: string; message: string; date: string }) => void;
   socialLinks: { instagram: string; facebook: string; tiktok: string; imo?: string };
+  cbeAccount?: string;
+  telebirrNumber?: string;
+  telegramRecipient?: string;
 }
 
-export default function Footer({ onMessageSent, socialLinks }: FooterProps) {
+export default function Footer({ 
+  onMessageSent, 
+  socialLinks, 
+  cbeAccount, 
+  telebirrNumber, 
+  telegramRecipient 
+}: FooterProps) {
   const [formData, setFormData] = useState({ name: '', email: '', message: '' });
   const [sent, setSent] = useState(false);
   const [focusedField, setFocusedField] = useState<string | null>(null);
@@ -266,9 +275,29 @@ export default function Footer({ onMessageSent, socialLinks }: FooterProps) {
               <Phone size={15} className="mr-3 text-[#ff4970] shrink-0" />
               <div className="text-xs">
                 <p className="text-[10px] text-stone-400 font-bold uppercase tracking-wider">Hotline Representative</p>
-                <p className="text-stone-900 font-bold select-all tracking-wider">0933128518</p>
+                <p className="text-stone-900 font-bold select-all tracking-wider">0933128518 {telebirrNumber ? ` / ${telebirrNumber}` : ''}</p>
               </div>
             </div>
+
+            {telegramRecipient && (
+              <div className="flex items-center border-t border-rose-100 pt-3">
+                <Send size={15} className="mr-3 text-[#ff4970] shrink-0" />
+                <div className="text-xs">
+                  <p className="text-[10px] text-stone-400 font-bold uppercase tracking-wider">Telegram Order Contact</p>
+                  <p className="text-stone-900 font-semibold select-all">@{telegramRecipient}</p>
+                </div>
+              </div>
+            )}
+
+            {cbeAccount && (
+              <div className="flex items-center border-t border-rose-100 pt-3">
+                <Receipt size={15} className="mr-3 text-[#ff4970] shrink-0" />
+                <div className="text-xs">
+                  <p className="text-[10px] text-stone-400 font-bold uppercase tracking-wider">CBE Bank Account</p>
+                  <p className="text-stone-900 font-bold select-all tracking-wider">{cbeAccount}</p>
+                </div>
+              </div>
+            )}
 
             <div className="flex items-center border-t border-rose-100 pt-3">
               <Mail size={15} className="mr-3 text-[#ff4970] shrink-0" />

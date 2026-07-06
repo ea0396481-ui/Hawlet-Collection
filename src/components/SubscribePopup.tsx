@@ -7,6 +7,8 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Mail, Check, Sparkles } from 'lucide-react';
 
+import { saveSubscriber } from '../firestoreService';
+
 export default function SubscribePopup() {
   const [isOpen, setIsOpen] = useState(false);
   const [email, setEmail] = useState('');
@@ -46,23 +48,19 @@ export default function SubscribePopup() {
     return () => clearInterval(interval);
   }, [isDone]);
 
-  const handleSubscribe = (e: React.FormEvent) => {
+  const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim()) return;
+    const cleanEmail = email.trim();
+    if (!cleanEmail) return;
 
     try {
-      // Save subscriber to list
-      const saved = localStorage.getItem('fustaann_subscribers');
-      const list = saved ? JSON.parse(saved) : [];
-      if (!list.includes(email.trim().toLowerCase())) {
-        list.push(email.trim().toLowerCase());
-        localStorage.setItem('fustaann_subscribers', JSON.stringify(list));
-      }
+      // Save subscriber to Cloud Firestore
+      await saveSubscriber(cleanEmail);
       
-      // Mark as subscribed
+      // Mark locally as subscribed so the popup doesn't reappear on this device
       localStorage.setItem('fustaann_has_subscribed', 'true');
     } catch (err) {
-      console.error(err);
+      console.error("Failed to save subscriber to Firestore:", err);
     }
 
     setSubscribed(true);
