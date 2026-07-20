@@ -8,7 +8,6 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Sparkles, SlidersHorizontal, ArrowUpDown, Heart, X, ShoppingBag, Grid, Eye, AlertCircle } from 'lucide-react';
 
 import { Product, CartItem, Review, BlogPost, HeroSlide, Category, InstagramPost } from './types';
-import { PRODUCTS, INITIAL_REVIEWS, RECENT_POSTS, CATEGORIES } from './data';
 import { TRANSLATIONS, Language } from './translations';
 
 import Navbar from './components/Navbar';
@@ -83,6 +82,7 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [adminOpen, setAdminOpen] = useState(false);
 
   const triggerToast = (msg: string) => {
     setToastMsg(msg);
@@ -91,13 +91,38 @@ export default function App() {
   // --- Real-time Firestore State Management ---
   const [cart, setCart] = useState<CartItem[]>([]);
   const [wishlist, setWishlist] = useState<Product[]>([]);
-  const [reviews, setReviews] = useState<Review[]>(INITIAL_REVIEWS);
-  const [productsList, setProductsList] = useState<Product[]>(PRODUCTS);
-  const [postsList, setPostsList] = useState<BlogPost[]>(RECENT_POSTS);
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [productsList, setProductsList] = useState<Product[]>([]);
+  const [postsList, setPostsList] = useState<BlogPost[]>([]);
   const [slidesList, setSlidesList] = useState<HeroSlide[]>([]);
-  const [categoriesList, setCategoriesList] = useState<Category[]>(CATEGORIES);
+  const [categoriesList, setCategoriesList] = useState<Category[]>([]);
   const [ordersList, setOrdersList] = useState<any[]>([]);
   const [inquiriesList, setInquiriesList] = useState<any[]>([]);
+
+  // Loading tracking for real-time Firebase Firestore subscriptions
+  const [loadedCollections, setLoadedCollections] = useState<Record<string, boolean>>({
+    products: false,
+    categories: false,
+    reviews: false,
+    blogs: false,
+    slides: false,
+    generalSettings: false,
+    instagramSettings: false,
+  });
+
+  // Fail-safe timeout for loading to prevent infinite loading state on network errors
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setLoadedCollections((prev) => {
+        const updated = { ...prev };
+        Object.keys(updated).forEach((key) => {
+          updated[key] = true;
+        });
+        return updated;
+      });
+    }, 4000);
+    return () => clearTimeout(timer);
+  }, []);
   
   const [socialLinks, setSocialLinks] = useState<{ instagram: string; facebook: string; tiktok: string; imo?: string }>({
     instagram: "https://www.instagram.com/reel/DS68o7DDUOG/?igsh=MTAwZWplZ2NubWN2YQ==",
@@ -168,6 +193,7 @@ export default function App() {
       if (data) {
         setProductsList(data);
       }
+      setLoadedCollections((prev) => ({ ...prev, products: true }));
     });
 
     // 2. Categories
@@ -175,6 +201,7 @@ export default function App() {
       if (data) {
         setCategoriesList(data);
       }
+      setLoadedCollections((prev) => ({ ...prev, categories: true }));
     });
 
     // 3. Customer Reviews
@@ -183,6 +210,7 @@ export default function App() {
         const sorted = [...data].sort((a, b) => b.date.localeCompare(a.date));
         setReviews(sorted);
       }
+      setLoadedCollections((prev) => ({ ...prev, reviews: true }));
     });
 
     // 4. Blog Posts
@@ -190,6 +218,7 @@ export default function App() {
       if (data) {
         setPostsList(data);
       }
+      setLoadedCollections((prev) => ({ ...prev, blogs: true }));
     });
 
     // 5. Hero Carousel Slides
@@ -197,6 +226,7 @@ export default function App() {
       if (data) {
         setSlidesList(data);
       }
+      setLoadedCollections((prev) => ({ ...prev, slides: true }));
     });
 
     // 8. General Boutique Configurations
@@ -213,6 +243,7 @@ export default function App() {
           setActiveCloudinaryConfig(data.cloudinaryConfig);
         }
       }
+      setLoadedCollections((prev) => ({ ...prev, generalSettings: true }));
     });
 
     // 9. Instagram Feed Settings
@@ -222,6 +253,7 @@ export default function App() {
         if (data.accessToken !== undefined) setInstagramAccessToken(data.accessToken);
         if (data.handle) setInstagramHandle(data.handle);
       }
+      setLoadedCollections((prev) => ({ ...prev, instagramSettings: true }));
     });
 
     return () => {
@@ -237,7 +269,10 @@ export default function App() {
 
   // Subscribe to secure admin-only collections in real-time
   useEffect(() => {
-    if (currentUser?.role !== 'admin') {
+    const isPasscodeAuthed = typeof window !== 'undefined' && sessionStorage.getItem('abayatopia_admin_authed') === 'true';
+    const isFirebaseAdmin = currentUser?.role === 'admin' || currentUser?.email === 'meymunamohammed85353@gmail.com' || currentUser?.email === 'meymunamohammed853@gmail.com';
+
+    if (!isFirebaseAdmin && !isPasscodeAuthed) {
       setOrdersList([]);
       setInquiriesList([]);
       return;
@@ -261,7 +296,7 @@ export default function App() {
       unsubOrders();
       unsubInquiries();
     };
-  }, [currentUser]);
+  }, [currentUser, adminOpen]);
 
   // Cart and Wishlist subscription (tied in real-time to User ID or Device ID)
   useEffect(() => {
@@ -280,6 +315,54 @@ export default function App() {
       unsubWishlist();
     };
   }, [currentUser, deviceId]);
+
+  // Listen to client-specific placed orders for status change notifications
+  useEffect(() => {
+    let stored;
+    try {
+      stored = localStorage.getItem('abayatopia_client_orders');
+    } catch {
+      return;
+    }
+    if (!stored) return;
+    
+    let list: Array<{ id: string; status: string }> = [];
+    try {
+      list = JSON.parse(stored);
+    } catch {
+      return;
+    }
+    
+    if (list.length === 0) return;
+
+    // Set up a real-time listener for each of the customer's orders
+    const unsubs = list.map(item => {
+      return subscribeToDocument<any>('orders', item.id, (updatedOrder) => {
+        if (updatedOrder && updatedOrder.status !== item.status) {
+          // Status has changed! Notify user with a friendly, polished toast
+          triggerToast(`🔔 Order #${item.id} status updated to: ${updatedOrder.status}!`);
+          // Update local status to avoid duplicate toasts
+          try {
+            const currStored = localStorage.getItem('abayatopia_client_orders');
+            const currList = currStored ? JSON.parse(currStored) : [];
+            const idx = currList.findIndex((o: any) => o.id === item.id);
+            if (idx > -1) {
+              currList[idx].status = updatedOrder.status;
+              localStorage.setItem('abayatopia_client_orders', JSON.stringify(currList));
+            }
+          } catch (e) {}
+        }
+      });
+    });
+
+    return () => {
+      unsubs.forEach(unsub => {
+        try {
+          unsub();
+        } catch {}
+      });
+    };
+  }, [ordersList]);
 
   // --- Filter and Navigation State Controllers ---
   const [selectedCategory, setSelectedCategory] = useState('all');
@@ -323,7 +406,6 @@ export default function App() {
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [wishlistOpen, setWishlistOpen] = useState(false);
-  const [adminOpen, setAdminOpen] = useState(false);
 
   useEffect(() => {
     const unsubscribe = observeAuthState((profile) => {
@@ -597,6 +679,7 @@ export default function App() {
   };
 
   const handleUpdateOrders = async (updated: any[]) => {
+    setOrdersList(updated);
     try {
       const currentMap = new Map(ordersList.map(o => [o.id, o]));
       const updatedMap = new Map(updated.map(o => [o.id, o]));
@@ -818,6 +901,44 @@ export default function App() {
   const cartTotalQty = cart.reduce((acc, item) => acc + item.quantity, 0);
   const t = TRANSLATIONS[lang];
 
+  const isDataLoading = !Object.values(loadedCollections).every((val) => val);
+
+  if (isDataLoading) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-stone-50 font-sans text-stone-900 select-none" id="global-loading-screen">
+        <motion.div
+          initial={{ opacity: 0, scale: 0.95 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.5 }}
+          className="text-center p-8 max-w-md w-full flex flex-col items-center"
+        >
+          {/* Logo Title */}
+          <h1 className="text-2xl md:text-3xl font-black tracking-[0.25em] text-stone-900 uppercase mb-1">
+            HAWLET COLLECTION
+          </h1>
+          <span className="text-[10px] text-[#ff4970] font-black uppercase tracking-[0.3em] block mb-8">
+            MODEST LUXE
+          </span>
+          
+          {/* Elegant Circular Spinner */}
+          <div className="relative w-12 h-12 mb-8">
+            <div className="absolute inset-0 rounded-full border-2 border-stone-200" />
+            <motion.div
+              className="absolute inset-0 rounded-full border-2 border-[#ff4970] border-t-transparent"
+              animate={{ rotate: 360 }}
+              transition={{ repeat: Infinity, duration: 1, ease: "linear" }}
+            />
+          </div>
+
+          {/* Subtitle status info */}
+          <p className="text-[10px] font-bold text-stone-400 uppercase tracking-[0.2em] animate-pulse">
+            Loading luxury collection...
+          </p>
+        </motion.div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-white text-stone-900 overflow-x-hidden selection:bg-amber-150 selection:text-stone-900" id="application-container">
       {/* 1. Announcement notification header banner */}
@@ -996,8 +1117,16 @@ export default function App() {
         onUpdateTelegramRecipient={handleUpdateTelegramRecipient}
         cbeAccount={cbeAccount}
         telebirrNumber={telebirrNumber}
+        orders={ordersList}
         onOrderCreated={async (newOrder) => {
           await saveOrder(newOrder);
+          setOrdersList(prev => [newOrder, ...prev]);
+          try {
+            const stored = localStorage.getItem('abayatopia_client_orders');
+            const list = stored ? JSON.parse(stored) : [];
+            list.push({ id: newOrder.id, status: newOrder.status });
+            localStorage.setItem('abayatopia_client_orders', JSON.stringify(list));
+          } catch (e) {}
         }}
       />
 

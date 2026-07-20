@@ -1,0 +1,17 @@
+{
+  "short_name": "Hawlet",
+  "name": "Hawlet Collection | Premium Abayas & Modest Couture",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "type": "image/svg+xml",
+      "sizes": "any",
+      "purpose": "any maskable"
+    }
+  ],
+  "start_url": "/",
+  "background_color": "#ffffff",
+  "theme_color": "#801325",
+  "display": "standalone",
+  "orientation": "portrait"
+}

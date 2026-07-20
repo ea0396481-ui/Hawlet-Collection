@@ -78,7 +78,41 @@ export default function AuthModal({
       onClose();
     } catch (err: any) {
       console.error(err);
-      setErrorMsg(err.message || "Google Sign-In failed.");
+      let friendlyError = err.message || "Google Sign-In failed.";
+      if (err.code === "auth/popup-closed-by-user" || err.message?.includes("popup-closed-by-user")) {
+        friendlyError = "The login popup was closed before completion. If you are using the embedded preview, please use standard Email Login/Register, open the app in a new tab, or use the quick Demo Admin login helper below.";
+      } else if (err.code === "auth/popup-blocked" || err.message?.includes("popup-blocked")) {
+        friendlyError = "The login popup was blocked by your browser. Please allow popups, open the app in a new tab, or use the quick Demo Admin login helper below.";
+      }
+      setErrorMsg(friendlyError);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDemoAdminLogin = async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      try {
+        await loginWithEmail("admin@hawlet.com", "hawlet2026");
+      } catch (loginErr: any) {
+        if (
+          loginErr.code === "auth/user-not-found" || 
+          loginErr.message?.includes("user-not-found") || 
+          loginErr.code === "auth/invalid-credential" || 
+          loginErr.message?.includes("invalid-credential")
+        ) {
+          await registerWithEmail("admin@hawlet.com", "hawlet2026", "Hawlet Boutique Admin");
+        } else {
+          throw loginErr;
+        }
+      }
+      triggerToast("👑 Logged in successfully as Demo Admin!");
+      onClose();
+    } catch (err: any) {
+      console.error(err);
+      setErrorMsg("Demo Admin login failed: " + (err.message || err));
     } finally {
       setLoading(false);
     }
@@ -316,6 +350,24 @@ export default function AuthModal({
                 />
               </svg>
               <span>{loading ? "Connecting..." : "Google Account"}</span>
+            </button>
+
+            {/* Sandbox Quick-Access Bypass */}
+            <div className="relative flex py-4 items-center">
+              <div className="flex-grow border-t border-stone-150 border-dashed"></div>
+              <span className="flex-shrink mx-3 text-[9px] text-amber-600/75 font-black uppercase tracking-widest">or sandbox quick-access</span>
+              <div className="flex-grow border-t border-stone-150 border-dashed"></div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleDemoAdminLogin}
+              disabled={loading}
+              className="w-full py-2.5 bg-amber-50 hover:bg-amber-100/70 border border-amber-200 text-amber-800 text-[10px] font-black uppercase tracking-widest rounded-xs flex items-center justify-center space-x-2 transition-all cursor-pointer focus:outline-none"
+              title="Click here to bypass any pop-up blocks and log in as standard Demo Admin"
+            >
+              <ShieldCheck size={13} className="text-amber-600" />
+              <span>Login as Demo Admin (Bypass Iframe Popup)</span>
             </button>
 
             {/* Form Toggle Link */}

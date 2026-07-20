@@ -5,41 +5,9 @@
 
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ChevronLeft, ChevronRight, Compass } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import ImageWithFallback from './ImageWithFallback';
 import { HeroSlide } from '../types';
-
-const DEFAULT_SLIDES: HeroSlide[] = [
-  {
-    id: "slide-1",
-    category: "EXCLUSIVE SEASON EVENT",
-    subtitle: "15 Until 30 June 2026",
-    title: "Mid Year Sale",
-    ctaText: "EXPLORE SALE",
-    imageUrl: "https://images.unsplash.com/photo-1509631179647-0177331693ae?auto=format&fit=crop&w=1920&q=85",
-    note: "Enjoy 15% OFF all regular-priced abayas. Excludes linen material.",
-    waxSeal: true
-  },
-  {
-    id: "slide-2",
-    category: "NEW LAUNCH MATTERS",
-    subtitle: "One Pair, Years of Wear",
-    title: "The Earthbound Essence",
-    ctaText: "EXPLORE COLLECTION",
-    subCtaText: "THE LOOKBOOK",
-    imageUrl: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=1920&q=85",
-    note: "Tailored sustainably using our bespoke premium flax linen blends styled with love."
-  },
-  {
-    id: "slide-3",
-    category: "MAJESTIC DRAPE EXPERT",
-    subtitle: "Watercolour Fluid Silk & Airy Weaves",
-    title: "Ocean Breeze",
-    ctaText: "VIEW WATERCOLOUR",
-    imageUrl: "https://images.unsplash.com/photo-1621184455862-c163dfb30e0f?auto=format&fit=crop&w=1920&q=85",
-    note: "A spectacular celebration of flowing drapes, pastel watercolors, and majestic silhouettes."
-  }
-];
 
 interface HeroCarouselProps {
   onShopClick: (productId?: string) => void;
@@ -47,23 +15,49 @@ interface HeroCarouselProps {
 }
 
 export default function HeroCarousel({ onShopClick, slides }: HeroCarouselProps) {
-  const activeSlides = slides && slides.length > 0 ? slides : DEFAULT_SLIDES;
+  const activeSlides = slides || [];
   const [current, setCurrent] = useState(0);
 
   const prevSlide = () => {
+    if (activeSlides.length === 0) return;
     setCurrent((prev) => (prev === 0 ? activeSlides.length - 1 : prev - 1));
   };
 
   const nextSlide = () => {
+    if (activeSlides.length === 0) return;
     setCurrent((prev) => (prev === activeSlides.length - 1 ? 0 : prev + 1));
   };
 
   useEffect(() => {
+    if (activeSlides.length === 0) return;
     const timer = setInterval(() => {
       nextSlide();
     }, 8500);
     return () => clearInterval(timer);
   }, [activeSlides.length]);
+
+  if (activeSlides.length === 0) {
+    return (
+      <div
+        className="relative w-full h-[40vh] md:h-[50vh] bg-stone-950 flex flex-col items-center justify-center text-center px-4"
+        id="hero-carousel-empty"
+      >
+        <div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-900/40 to-stone-950 z-10" />
+        <div className="z-20 text-center select-none">
+          <span className="text-[10px] text-[#ff4970] font-black uppercase tracking-[0.25em] block mb-2">
+            WELCOME TO HAWLET COLLECTION
+          </span>
+          <h2 className="text-2xl md:text-4xl font-editorial font-light tracking-wide text-white uppercase mb-2">
+            MODEST LUXE COUTURE
+          </h2>
+          <div className="w-12 h-0.5 bg-[#ff4970] mx-auto mt-2 mb-4" />
+          <p className="text-stone-400 text-xs tracking-wider max-w-md mx-auto leading-relaxed uppercase">
+            Premium Custom-Tailored Abayas & Modest Dresses
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

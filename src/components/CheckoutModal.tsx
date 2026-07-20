@@ -17,6 +17,7 @@ interface CheckoutModalProps {
   onUpdateTelegramRecipient: (val: string) => void;
   cbeAccount: string;
   telebirrNumber: string;
+  orders?: any[];
   onOrderCreated?: (order: {
     id: string;
     fullName: string;
@@ -44,6 +45,7 @@ export default function CheckoutModal({
   onUpdateTelegramRecipient,
   cbeAccount,
   telebirrNumber,
+  orders = [],
   onOrderCreated
 }: CheckoutModalProps) {
   const [step, setStep] = useState<CheckoutStep>('shipping');
@@ -147,7 +149,17 @@ export default function CheckoutModal({
 
   const submitOrder = () => {
     if (validatePayment()) {
-      const orderNum = `AT-2026-${Math.floor(100000 + Math.random() * 900000)}`;
+      // Find the next sequential web order number
+      const webOrders = (orders || []).filter(o => o.id && o.id.startsWith("HWL-WEB-"));
+      let nextNum = 1001;
+      webOrders.forEach(o => {
+        const part = o.id.replace("HWL-WEB-", "");
+        const num = parseInt(part, 10);
+        if (!isNaN(num) && num >= nextNum) {
+          nextNum = num + 1;
+        }
+      });
+      const orderNum = `HWL-WEB-${nextNum}`;
       setGeneratedOrderNumber(orderNum);
       
       if (onOrderCreated) {

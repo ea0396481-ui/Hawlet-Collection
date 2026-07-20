@@ -178,61 +178,73 @@ export default function ReviewsSection({ reviews, products, onAddReview }: Revie
         ) : (
           /* Grid list of customer reviews (matching screenshot aesthetic) */
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6" id="reviews-board">
-            {reviews.map((rev) => (
-              <div
-                key={rev.id}
-                className="bg-neutral-50 p-6 border border-stone-200/60 rounded-sm flex flex-col justify-between text-left relative overflow-hidden group hover:scale-[1.01] hover:shadow-md duration-300"
-                id={`review-card-${rev.id}`}
-              >
-                {/* Micro accent */}
-                <span className="absolute right-3.5 top-3.5 text-stone-150 text-5xl font-serif select-none pointer-events-none">
-                  &ldquo;
-                </span>
-
-                <div>
-                  {/* Rating star sequence */}
-                  <div className="flex text-amber-500 mb-3 select-none">
-                    {Array.from({ length: 5 }).map((_, idx) => (
-                      <Star
-                        key={idx}
-                        size={12}
-                        fill={idx < rev.rating ? "currentColor" : "none"}
-                        className="stroke-1.5"
-                      />
-                    ))}
-                  </div>
-
-                  {/* Feedback text */}
-                  <p className="text-stone-700 text-xs md:text-[13px] leading-relaxed mb-4 italic font-sans">
-                     &ldquo;{rev.text}&rdquo;
-                  </p>
-                </div>
-
-                {/* Buyer info section */}
-                <div className="border-t border-stone-200/50 pt-3 mt-4 flex items-center justify-between">
-                  <div className="flex items-center space-x-2">
-                    <div className="w-8 h-8 rounded-full bg-neutral-100 flex items-center justify-center text-stone-500 border border-stone-200/50">
-                      <User size={12} />
-                    </div>
-                    <div className="text-left font-sans">
-                      <h4 className="text-[11px] font-black text-stone-900 uppercase">
-                        {rev.author}
-                      </h4>
-                      {rev.productName && (
-                        <span className="text-[9px] text-stone-400 font-bold block truncate max-w-[150px]" title={rev.productName}>
-                          {rev.productName}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  
-                  <div className="flex items-center text-[10px] text-stone-400 font-bold font-sans">
-                    <Calendar size={10} className="mr-1" />
-                    <span>{rev.date}</span>
-                  </div>
-                </div>
+            {reviews.length === 0 ? (
+              <div className="col-span-full py-12 text-center select-none bg-stone-50 border border-stone-200/50 rounded-sm p-8" id="reviews-empty-view">
+                <Star size={24} className="text-stone-300 mx-auto mb-3 stroke-1" />
+                <h4 className="text-xs font-black uppercase tracking-wider text-stone-600 mb-1">
+                  No Reviews Posted Yet
+                </h4>
+                <p className="text-[11px] text-stone-400 max-w-xs mx-auto leading-relaxed uppercase">
+                  Be the first to share your couture modest styling experience!
+                </p>
               </div>
-            ))}
+            ) : (
+              reviews.map((rev) => (
+                <div
+                  key={rev.id}
+                  className="bg-neutral-50 p-6 border border-stone-200/60 rounded-sm flex flex-col justify-between text-left relative overflow-hidden group hover:scale-[1.01] hover:shadow-md duration-300"
+                  id={`review-card-${rev.id}`}
+                >
+                  {/* Micro accent */}
+                  <span className="absolute right-3.5 top-3.5 text-stone-150 text-5xl font-serif select-none pointer-events-none">
+                    &ldquo;
+                  </span>
+
+                  <div>
+                    {/* Rating star sequence */}
+                    <div className="flex text-amber-500 mb-3 select-none">
+                      {Array.from({ length: 5 }).map((_, idx) => (
+                        <Star
+                          key={idx}
+                          size={12}
+                          fill={idx < rev.rating ? "currentColor" : "none"}
+                          className="stroke-1.5"
+                        />
+                      ))}
+                    </div>
+
+                    {/* Feedback text */}
+                    <p className="text-stone-700 text-xs md:text-[13px] leading-relaxed mb-4 italic font-sans">
+                       &ldquo;{rev.text}&rdquo;
+                    </p>
+                  </div>
+
+                  {/* Buyer info section */}
+                  <div className="border-t border-stone-200/50 pt-3 mt-4 flex items-center justify-between">
+                    <div className="flex items-center space-x-2">
+                      <div className="w-8 h-8 rounded-full bg-neutral-100 flex items-center justify-center text-stone-500 border border-stone-200/50">
+                        <User size={12} />
+                      </div>
+                      <div className="text-left font-sans">
+                        <h4 className="text-[11px] font-black text-stone-900 uppercase">
+                          {rev.author}
+                        </h4>
+                        {rev.productName && (
+                          <span className="text-[9px] text-stone-400 font-bold block truncate max-w-[150px]" title={rev.productName}>
+                            {rev.productName}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    
+                    <div className="flex items-center text-[10px] text-stone-400 font-bold font-sans">
+                      <Calendar size={10} className="mr-1" />
+                      <span>{rev.date}</span>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         )}
       </div>

@@ -9,8 +9,9 @@ import {
   X, Plus, Trash2, Edit2, Package, ShoppingCart, Star, 
   FileText, MessageSquare, Tag, Image, Check, AlertCircle, 
   Search, SlidersHorizontal, DollarSign, Calendar, Lock, Instagram, Mail,
-  LayoutDashboard, Percent, Settings, Activity, ShieldAlert, Bell,
-  Warehouse, Copy, Download, Upload, Shield, Heart, Layers, Globe, Languages, Link
+  LayoutDashboard, Percent, Settings, Activity, ShieldAlert, Bell, Printer, Calculator,
+  Warehouse, Copy, Download, Upload, Shield, Heart, Layers, Globe, Languages, Link,
+  User, Phone
 } from 'lucide-react';
 import { 
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, 
@@ -35,6 +36,9 @@ interface ClientOrder {
   date: string;
   status: string;
   receiptImage?: string;
+  stockDeducted?: boolean;
+  approvedAt?: string;
+  approvedBy?: string;
 }
 
 interface InquiryMessage {
@@ -81,7 +85,7 @@ interface AdminPanelModalProps {
   onUpdateLogoUrl: (logo: string) => void;
 }
 
-type AdminTab = 'dashboard' | 'products' | 'categories' | 'orders' | 'coupons' | 'inventory' | 'reviews' | 'blogs' | 'inquiries' | 'socials' | 'slides' | 'instagram' | 'subscribers' | 'settings' | 'users';
+type AdminTab = 'dashboard' | 'products' | 'categories' | 'orders' | 'coupons' | 'inventory' | 'reviews' | 'blogs' | 'inquiries' | 'socials' | 'slides' | 'instagram' | 'subscribers' | 'settings' | 'users' | 'pos';
 
 export default function AdminPanelModal({
   isOpen,
@@ -142,8 +146,108 @@ export default function AdminPanelModal({
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
 
+  // Date and Sales Report states
+  const [orderDateRange, setOrderDateRange] = useState<string>('all'); // 'all', 'today', 'this-week', 'this-month', 'custom'
+  const [orderSpecificDate, setOrderSpecificDate] = useState<string>(''); // specific date 'YYYY-MM-DD'
+  const [orderStartDate, setOrderStartDate] = useState<string>(''); // custom range start
+  const [orderEndDate, setOrderEndDate] = useState<string>(''); // custom range end
+  const [reportPeriod, setReportPeriod] = useState<'daily' | 'weekly' | 'monthly'>('daily');
+  const [showSalesReport, setShowSalesReport] = useState<boolean>(true); // Show report dashboard on top of orders
+  const [reportTab, setReportTab] = useState<'overview' | 'balance' | 'income' | 'profit' | 'cashflow'>('overview');
+  const [showNotificationsHub, setShowNotificationsHub] = useState<boolean>(false);
+
+  const getProductAvailableStock = (prod: Product): number => {
+    if (prod.quantity !== undefined) return prod.quantity;
+    if ((prod as any).stock !== undefined) return (prod as any).stock;
+    return 10;
+  };
+
+  const deductOrderStock = async (order: ClientOrder) => {
+    if (order.stockDeducted) return { success: true, updatedProducts: products };
+
+    const updatedProducts = [...products];
+    let canDeductAll = true;
+    
+    // Verify stock first
+    for (const item of order.items) {
+      const prodId = (item as any).id || (item as any).productId;
+      if (!prodId) continue;
+      const p = updatedProducts.find(p => p.id === prodId);
+      const stockQty = p ? getProductAvailableStock(p) : 10;
+      if (stockQty < item.quantity) {
+        canDeductAll = false;
+        triggerToast(`❌ Cannot approve order: Not enough stock for ${item.name} (Available: ${stockQty})`);
+        return { success: false };
+      }
+    }
+    
+    for (const item of order.items) {
+      const prodId = (item as any).id || (item as any).productId;
+      if (!prodId) continue;
+      
+      const newMovement: StockMovement = {
+        id: `mov-deduct-${Date.now()}-${prodId}`,
+        productId: prodId,
+        productName: item.name,
+        type: 'out',
+        quantity: item.quantity,
+        warehouseId: 'wh-01',
+        timestamp: new Date().toLocaleDateString() + ' ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        reason: `Deducted Stock - Order Approval #${order.id}`
+      };
+      await setDoc(doc(db, "stock_movements", newMovement.id), newMovement);
+
+      const idx = updatedProducts.findIndex(p => p.id === prodId);
+      if (idx > -1) {
+        const origQty = getProductAvailableStock(updatedProducts[idx]);
+        const nextQty = Math.max(0, origQty - item.quantity);
+        updatedProducts[idx].quantity = nextQty;
+        (updatedProducts[idx] as any).stock = nextQty;
+      }
+    }
+    await onUpdateProducts(updatedProducts);
+    return { success: true, updatedProducts };
+  };
+
+  const restoreOrderStock = async (order: ClientOrder) => {
+    // Only restore if stock was previously deducted
+    if (!order.stockDeducted) {
+      return; 
+    }
+    
+    const updatedProducts = [...products];
+    for (const item of order.items) {
+      const prodId = (item as any).id || (item as any).productId;
+      if (!prodId) continue;
+      const qtyToRestore = item.quantity;
+
+      // Log stock movement
+      const newMovement: StockMovement = {
+        id: `mov-restore-${Date.now()}-${prodId}`,
+        productId: prodId,
+        productName: item.name,
+        type: 'in',
+        quantity: qtyToRestore,
+        warehouseId: 'wh-01',
+        timestamp: new Date().toLocaleDateString() + ' ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        reason: `Restored Stock - Cancelled/Refunded Order #${order.id}`
+      };
+      await setDoc(doc(db, "stock_movements", newMovement.id), newMovement);
+
+      const idx = updatedProducts.findIndex(p => p.id === prodId);
+      if (idx > -1) {
+        const origQty = getProductAvailableStock(updatedProducts[idx]);
+        const nextQty = origQty + qtyToRestore;
+        updatedProducts[idx].quantity = nextQty;
+        (updatedProducts[idx] as any).stock = nextQty;
+      }
+    }
+    await onUpdateProducts(updatedProducts);
+  };
+
   // Form states
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [editingOrder, setEditingOrder] = useState<ClientOrder | null>(null);
   const [isAddingProduct, setIsAddingProduct] = useState(false);
   const [prodForm, setProdForm] = useState({
     name: '',
@@ -222,6 +326,254 @@ export default function AdminPanelModal({
     taggedProductIds: [] as string[]
   });
 
+  // --- POINT OF SALE (POS) STATE ---
+  const [posSearchQuery, setPosSearchQuery] = useState("");
+  const [posBarcodeQuery, setPosBarcodeQuery] = useState("");
+  const [posSelectedProduct, setPosSelectedProduct] = useState<Product | null>(null);
+  const [posSelectedColor, setPosSelectedColor] = useState("");
+  const [posSelectedSize, setPosSelectedSize] = useState("");
+  const [posQuantity, setPosQuantity] = useState(1);
+  const [posCustomPrice, setPosCustomPrice] = useState<number>(0);
+  const [posCart, setPosCart] = useState<Array<{ product: Product; quantity: number; color: string; size: string; customPrice?: number }>>([]);
+  const [posClientName, setPosClientName] = useState("Walk-in Customer");
+  const [posClientPhone, setPosClientPhone] = useState("");
+  const [posCustomerSearch, setPosCustomerSearch] = useState("");
+  const [showPosCustomerDropdown, setShowPosCustomerDropdown] = useState(false);
+  const [posPaymentMethod, setPosPaymentMethod] = useState("Cash");
+  const [posReceiptImage, setPosReceiptImage] = useState("");
+  const [posIsUploadingReceipt, setPosIsUploadingReceipt] = useState(false);
+  const [posGeneratedReceipt, setPosGeneratedReceipt] = useState<any | null>(null);
+  const [posIsSaving, setPosIsSaving] = useState(false);
+  const [posVoucherDiscount, setPosVoucherDiscount] = useState(0);
+
+  const handleBarcodeSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const query = posBarcodeQuery.trim().toLowerCase();
+    if (!query) return;
+
+    // Search by product barcode (short ID / last 5 characters, or matches exact ID, or matches short format "HWL-{ID_LAST_5}")
+    const match = products.find(p => {
+      const shortId = p.id.slice(-5).toLowerCase();
+      const hwlBarcode = `hwl-${shortId}`;
+      return p.id.toLowerCase() === query || 
+             shortId === query || 
+             hwlBarcode === query || 
+             p.name.toLowerCase().includes(query);
+    });
+
+    if (match) {
+      // Add matching product or select it
+      setPosSelectedProduct(match);
+      setPosSelectedColor(match.colors && match.colors.length > 0 ? match.colors[0] : "Standard");
+      setPosSelectedSize(match.sizes && match.sizes.length > 0 ? match.sizes[0] : "Standard");
+      setPosQuantity(1);
+      setPosCustomPrice(match.price);
+      
+      const color = match.colors && match.colors.length > 0 ? match.colors[0] : "Standard";
+      const size = match.sizes && match.sizes.length > 0 ? match.sizes[0] : "Standard";
+      
+      const stock = getProductAvailableStock(match);
+
+      // Check if already in cart
+      const existingIdx = posCart.findIndex(item => 
+        item.product.id === match.id && item.color === color && item.size === size
+      );
+
+      if (existingIdx > -1) {
+        const currentInCart = posCart[existingIdx].quantity;
+        if (currentInCart + 1 > stock) {
+          triggerToast(`❌ Cannot add ${match.name}. Only ${stock} items available in stock!`);
+          return;
+        }
+        const newCart = [...posCart];
+        newCart[existingIdx].quantity += 1;
+        setPosCart(newCart);
+        triggerToast(`➕ Incremented ${match.name} (${color}, ${size}) quantity in basket!`);
+      } else {
+        if (1 > stock) {
+          triggerToast(`❌ Cannot add ${match.name}. Out of stock (0 items available)!`);
+          return;
+        }
+        setPosCart([...posCart, { product: match, quantity: 1, color, size, customPrice: match.price }]);
+        triggerToast(`🎯 Auto-added ${match.name} (${color}, ${size}) to basket via Barcode!`);
+      }
+      setPosBarcodeQuery("");
+    } else {
+      triggerToast("❌ No product found matching barcode or SKU code!");
+    }
+  };
+
+  const handleAddSelectedToCart = () => {
+    if (!posSelectedProduct) {
+      triggerToast("❌ Please select a product first!");
+      return;
+    }
+    const color = posSelectedColor || (posSelectedProduct.colors && posSelectedProduct.colors.length > 0 ? posSelectedProduct.colors[0] : "Standard");
+    const size = posSelectedSize || (posSelectedProduct.sizes && posSelectedProduct.sizes.length > 0 ? posSelectedProduct.sizes[0] : "Standard");
+    
+    const stock = getProductAvailableStock(posSelectedProduct);
+
+    const existingIdx = posCart.findIndex(item => 
+      item.product.id === posSelectedProduct.id && item.color === color && item.size === size
+    );
+
+    const currentInCart = existingIdx > -1 ? posCart[existingIdx].quantity : 0;
+    if (currentInCart + posQuantity > stock) {
+      triggerToast(`❌ Cannot add ${posQuantity} items of ${posSelectedProduct.name}. Total in basket would exceed available stock (${stock})!`);
+      return;
+    }
+
+    if (existingIdx > -1) {
+      const newCart = [...posCart];
+      newCart[existingIdx].quantity += posQuantity;
+      newCart[existingIdx].customPrice = posCustomPrice;
+      setPosCart(newCart);
+      triggerToast(`✔️ Added ${posQuantity} more ${posSelectedProduct.name} to basket with custom price of ${posCustomPrice} ETB.`);
+    } else {
+      setPosCart([...posCart, { product: posSelectedProduct, quantity: posQuantity, color, size, customPrice: posCustomPrice }]);
+      triggerToast(`✔️ Added ${posSelectedProduct.name} (${color}, ${size}) x${posQuantity} to basket at ${posCustomPrice} ETB.`);
+    }
+
+    setPosQuantity(1);
+  };
+
+  const handleSavePOSSale = async () => {
+    if (posCart.length === 0) {
+      triggerToast("❌ Your POS Sales basket is empty!");
+      return;
+    }
+
+    // Double-check stock availability for all items before saving
+    for (const item of posCart) {
+      const prodId = item.product.id;
+      const qtySold = item.quantity;
+      const p = products.find(prod => prod.id === prodId);
+      const stockQty = p ? getProductAvailableStock(p) : 10;
+      if (stockQty < qtySold) {
+        triggerToast(`❌ Cannot save sale: ${item.product.name} only has ${stockQty} units remaining! Please adjust your cart.`);
+        return;
+      }
+    }
+    
+    setPosIsSaving(true);
+    triggerToast("⏳ Saving POS transaction and printing receipt...");
+
+    // Find the next sequential POS Voucher ID starting from 1001
+    const posOrders = (orders || []).filter(o => o.id && o.id.startsWith("HWL-POS-"));
+    let nextNum = 1001;
+    posOrders.forEach(o => {
+      const part = o.id.replace("HWL-POS-", "");
+      const num = parseInt(part, 10);
+      if (!isNaN(num) && num >= nextNum) {
+        nextNum = num + 1;
+      }
+    });
+
+    // Handle duplicates safely
+    let voucherId = `HWL-POS-${nextNum}`;
+    let safetyCounter = nextNum;
+    while (orders.some(o => o.id === voucherId)) {
+      safetyCounter++;
+      voucherId = `HWL-POS-${safetyCounter}`;
+    }
+
+    const subtotal = posCart.reduce((sum, item) => sum + ((item.customPrice ?? item.product.price) * item.quantity), 0);
+    const finalTotal = Math.max(0, subtotal - posVoucherDiscount);
+
+    const newOrder = {
+      id: voucherId,
+      fullName: posClientName || "Walk-in Customer",
+      email: "pos_sale@hawlet.com",
+      phone: posClientPhone || "N/A",
+      address: "In-Store Walk-In",
+      city: "Addis Ababa",
+      paymentMethod: posPaymentMethod,
+      totalAmount: finalTotal,
+      discountAmount: posVoucherDiscount,
+      status: "Completed",
+      paymentStatus: "Paid",
+      source: "POS System",
+      date: new Date().toISOString(),
+      receiptImage: posReceiptImage || "",
+      items: posCart.map(item => ({
+        id: item.product.id,
+        name: item.product.name,
+        price: item.customPrice ?? item.product.price,
+        quantity: item.quantity,
+        color: item.color,
+        size: item.size
+      }))
+    };
+
+    try {
+      await setDoc(doc(db, "orders", voucherId), newOrder);
+
+      // Automatically register or update customer on the Customers List
+      const cleanName = (posClientName || "").trim();
+      const cleanPhone = (posClientPhone || "").trim();
+      if (cleanName && cleanName.toLowerCase() !== "walk-in customer") {
+        const cleanPhoneDigits = cleanPhone.replace(/[^0-9]/g, '');
+        const subId = cleanPhoneDigits ? `phone_${cleanPhoneDigits}` : `pos_${cleanName.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${Date.now().toString().slice(-4)}`;
+        const subEmail = cleanPhoneDigits ? `${cleanPhoneDigits}@phone-subscriber.com` : `pos_${subId}@hawlet.com`;
+        
+        await setDoc(doc(db, "subscribers", subId), {
+          email: subEmail,
+          phone: cleanPhone || "N/A",
+          fullName: cleanName,
+          source: "POS Sales Counter",
+          subscribedAt: new Date().toISOString()
+        }, { merge: true });
+      }
+
+      const updatedProducts = [...products];
+      for (const item of posCart) {
+        const prodId = item.product.id;
+        const qtySold = item.quantity;
+
+        const newMovement: StockMovement = {
+          id: `mov-pos-${Date.now()}-${prodId}`,
+          productId: prodId,
+          productName: item.product.name,
+          type: 'out',
+          quantity: qtySold,
+          warehouseId: 'wh-01',
+          timestamp: new Date().toLocaleDateString() + ' ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          reason: `Direct POS Retail Sale - Invoice #${voucherId}`
+        };
+        await setDoc(doc(db, "stock_movements", newMovement.id), newMovement);
+
+        const idx = updatedProducts.findIndex(p => p.id === prodId);
+        if (idx > -1) {
+          const origQty = getProductAvailableStock(updatedProducts[idx]);
+          const nextQty = Math.max(0, origQty - qtySold);
+          updatedProducts[idx].quantity = nextQty;
+          (updatedProducts[idx] as any).stock = nextQty;
+        }
+      }
+
+      await onUpdateProducts(updatedProducts);
+      if (onUpdateOrders) {
+        onUpdateOrders([...orders, newOrder]);
+      }
+      addLog(`Recorded In-store POS Sales Voucher: #${voucherId} (Total: ${finalTotal} ETB)`, "Sales");
+      setPosGeneratedReceipt(newOrder);
+
+      setPosCart([]);
+      setPosClientName("Walk-in Customer");
+      setPosClientPhone("");
+      setPosVoucherDiscount(0);
+      setPosSelectedProduct(null);
+      setPosReceiptImage("");
+
+      triggerToast("🎉 POS Sale saved successfully! Receipt generated.");
+    } catch (err: any) {
+      console.error("Failed to save POS sale:", err);
+      triggerToast(`❌ Error saving POS sale: ${err.message || err}`);
+    } finally {
+      setPosIsSaving(false);
+    }
+  };
+
   React.useEffect(() => {
     if (isOpen) {
       setLocalSocials({
@@ -239,8 +591,22 @@ export default function AdminPanelModal({
     }
   }, [socialLinks, telegramRecipient, cbeAccount, telebirrNumber, instagramAccessToken, instagramHandle, logoUrl, isOpen]);
 
-  const [subscribers, setSubscribers] = useState<string[]>([]);
+  interface Subscriber {
+    email: string;
+    phone?: string;
+    fullName?: string;
+    source?: string;
+    subscribedAt: string;
+    voucherNotes?: string;
+  }
+
+  const [subscribers, setSubscribers] = useState<Subscriber[]>([]);
   const [newSubEmail, setNewSubEmail] = useState('');
+  const [newSubPhone, setNewSubPhone] = useState('');
+  const [newSubName, setNewSubName] = useState('');
+  const [expandedSubId, setExpandedSubId] = useState<string | null>(null);
+  const [editingSubId, setEditingSubId] = useState<string | null>(null);
+  const [tempVoucherNotes, setTempVoucherNotes] = useState('');
 
   const [cloudinaryCloudName, setCloudinaryCloudName] = useState(() => getCloudinaryConfig().cloudName);
   const [cloudinaryUploadPreset, setCloudinaryUploadPreset] = useState(() => getCloudinaryConfig().uploadPreset);
@@ -312,8 +678,18 @@ export default function AdminPanelModal({
       }
 
       const unsub = onSnapshot(collection(db, "subscribers"), (snap) => {
-        const emails = snap.docs.map(doc => doc.data().email).filter(Boolean);
-        setSubscribers(emails);
+        const list = snap.docs.map(doc => {
+          const data = doc.data();
+          return {
+            email: data.email || "",
+            phone: data.phone || "",
+            fullName: data.fullName || "",
+            source: data.source || "Newsletter",
+            subscribedAt: data.subscribedAt || new Date().toISOString(),
+            voucherNotes: data.voucherNotes || ""
+          };
+        }).filter(s => s.email);
+        setSubscribers(list);
       }, (err) => {
         console.warn("Subscribers sync error:", err.message || err);
       });
@@ -338,25 +714,112 @@ export default function AdminPanelModal({
 
   const handleAddSubscriberManually = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newSubEmail.trim()) return;
+    if (!newSubEmail.trim() && !newSubPhone.trim()) {
+      triggerToast("⚠️ Email or Phone number is required!");
+      return;
+    }
     const cleanEmail = newSubEmail.trim().toLowerCase();
-    if (subscribers.includes(cleanEmail)) {
+    const cleanPhone = newSubPhone.trim();
+    const cleanName = newSubName.trim();
+
+    if (cleanEmail && subscribers.some(s => s.email === cleanEmail)) {
       triggerToast("⚠️ Email is already subscribed!");
       return;
     }
-    const subId = cleanEmail.replace(/[.@]/g, '_');
+    const subId = cleanEmail ? cleanEmail.replace(/[.@]/g, '_') : `phone_${cleanPhone.replace(/[^0-9]/g, '')}`;
     setDoc(doc(db, "subscribers", subId), {
-      email: cleanEmail,
+      email: cleanEmail || `${cleanPhone}@phone-subscriber.com`,
+      phone: cleanPhone,
+      fullName: cleanName,
+      source: "Staff Added",
       subscribedAt: new Date().toISOString()
     })
       .then(() => {
         setNewSubEmail('');
+        setNewSubPhone('');
+        setNewSubName('');
         triggerToast("✨ New subscriber registered successfully!");
       })
       .catch(err => {
         console.error("Add subscriber error:", err);
         triggerToast("❌ Failed to register subscriber.");
       });
+  };
+
+  const handleSaveSubscriberVoucherNotes = (email: string, notes: string) => {
+    const subId = email.replace(/[.@]/g, '_');
+    updateDoc(doc(db, "subscribers", subId), {
+      voucherNotes: notes.trim()
+    })
+      .then(() => {
+        triggerToast("💾 Customer Voucher info updated successfully!");
+        setEditingSubId(null);
+      })
+      .catch(err => {
+        console.error("Error updating subscriber voucher details:", err);
+        triggerToast("❌ Failed to update voucher info.");
+      });
+  };
+
+  const handleExportCustomers = () => {
+    try {
+      const headers = [
+        'Full Name (ሙሉ ስም)',
+        'Email (ኢሜል)',
+        'Phone (ስልክ ቁጥር)',
+        'Source (ቻናል)',
+        'Registered At (የተመዘገበበት)',
+        'Voucher Promo Notes (የቅናሽ ቫውቸር)',
+        'Total Purchases (ጠቅላላ ግዢ)',
+        'Total Spent (ETB)'
+      ];
+
+      const rows = subscribers.map(sub => {
+        const subOrders = (orders || []).filter(order => {
+          const emailMatch = sub.email && order.email && sub.email.trim().toLowerCase() === order.email.trim().toLowerCase() && !sub.email.toLowerCase().includes('phone-subscriber.com');
+          const phoneMatch = sub.phone && order.phone && sub.phone.trim().replace(/[^0-9]/g, '') === order.phone.trim().replace(/[^0-9]/g, '');
+          const nameMatch = sub.fullName && order.fullName && sub.fullName.trim().toLowerCase() === order.fullName.trim().toLowerCase() && sub.fullName.trim().length > 2;
+          return emailMatch || phoneMatch || nameMatch;
+        });
+        const totalSpent = subOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
+        
+        return [
+          sub.fullName || 'Anonymous Customer',
+          sub.email || '',
+          sub.phone || '',
+          sub.source || 'Mailing List',
+          sub.subscribedAt ? new Date(sub.subscribedAt).toLocaleString() : '',
+          sub.voucherNotes || '',
+          subOrders.length,
+          totalSpent
+        ];
+      });
+
+      const csvRows = [
+        headers.join(','),
+        ...rows.map(e => e.map(val => {
+          let cleanVal = String(val).replace(/"/g, '""');
+          if (cleanVal.includes(',') || cleanVal.includes('\n') || cleanVal.includes('"')) {
+            cleanVal = `"${cleanVal}"`;
+          }
+          return cleanVal;
+        }).join(','))
+      ];
+      
+      const csvString = '\uFEFF' + csvRows.join('\n');
+      const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.setAttribute("href", url);
+      link.setAttribute("download", `customer_list_${new Date().toISOString().split('T')[0]}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      triggerToast("📥 Customer list CSV exported successfully! (የደንበኞች ዝርዝር ማህደር ወርዷል!)");
+    } catch (err) {
+      console.error("Failed to export customers to CSV:", err);
+      triggerToast("❌ Error exporting customer list.");
+    }
   };
 
   const triggerToast = (msg: string) => {
@@ -453,9 +916,22 @@ export default function AdminPanelModal({
             setDoc(doc(db, "settings", "store_config"), parsed.storeSettings).catch(err => console.error(err));
           }
           if (parsed.subscribers) {
-            parsed.subscribers.forEach((email: string) => {
-              const subId = email.replace(/[.@]/g, '_');
-              setDoc(doc(db, "subscribers", subId), { email, subscribedAt: new Date().toISOString() }).catch(err => console.error(err));
+            parsed.subscribers.forEach((item: any) => {
+              const email = typeof item === 'string' ? item : (item.email || '');
+              const phone = typeof item === 'string' ? '' : (item.phone || '');
+              const fullName = typeof item === 'string' ? '' : (item.fullName || '');
+              const source = typeof item === 'string' ? 'Imported' : (item.source || 'Imported');
+              const subscribedAt = typeof item === 'string' ? new Date().toISOString() : (item.subscribedAt || new Date().toISOString());
+              
+              if (!email && !phone) return;
+              const subId = email ? email.replace(/[.@]/g, '_') : `phone_${phone.replace(/[^0-9]/g, '')}`;
+              setDoc(doc(db, "subscribers", subId), { 
+                email: email || `${phone}@phone-subscriber.com`, 
+                phone,
+                fullName,
+                source,
+                subscribedAt 
+              }).catch(err => console.error(err));
             });
           }
           addLog("Imported and restored system database backup", "System");
@@ -1286,22 +1762,96 @@ export default function AdminPanelModal({
   };
 
   // --- ORDERS MANAGEMENT ---
-  const handleUpdateOrderStatus = (orderId: string, status: string) => {
+  const handleUpdateOrderStatus = async (orderId: string, status: string) => {
+    const orderObj = orders.find(o => o.id === orderId);
+    if (!orderObj) return;
+
+    let stockDeductedVal = orderObj.stockDeducted || false;
+    let approvalMeta: any = {};
+
+    const isCompletingStatus = (s: string) => 
+      s === 'Approved' || s === 'Processing' || s === 'Shipped' || s === 'Delivered' || s === 'Completed';
+
+    if (status === 'Cancelled' || status === 'Refunded') {
+      if (orderObj.stockDeducted) {
+        await restoreOrderStock(orderObj);
+        stockDeductedVal = false;
+      }
+    } else if (isCompletingStatus(status)) {
+      if (!orderObj.stockDeducted) {
+        const res = await deductOrderStock(orderObj);
+        if (!res.success) return; // Halt on insufficient stock
+        stockDeductedVal = true;
+      }
+
+      if (status === 'Approved' && orderObj.status === 'Pending') {
+        approvalMeta = {
+          approvedAt: new Date().toISOString(),
+          approvedBy: auth.currentUser?.email || "Staff Admin"
+        };
+      }
+    } else if (status === 'Pending') {
+      if (orderObj.stockDeducted) {
+        await restoreOrderStock(orderObj);
+        stockDeductedVal = false;
+      }
+    }
+
+    const updatedData = { 
+      status, 
+      stockDeducted: stockDeductedVal,
+      ...approvalMeta
+    };
+
     const updated = orders.map(o => {
       if (o.id === orderId) {
-        return { ...o, status };
+        return { ...o, ...updatedData };
       }
       return o;
     });
-    onUpdateOrders(updated);
-    triggerToast(`📦 Order status updated to: ${status}`);
+
+    try {
+      await updateDoc(doc(db, "orders", orderId), updatedData);
+      onUpdateOrders(updated);
+      triggerToast(`📦 Order status updated to: ${status}`);
+    } catch (err: any) {
+      console.error("Failed to update status in DB:", err);
+      onUpdateOrders(updated);
+      triggerToast(`📦 Order status updated: ${status}`);
+    }
   };
 
-  const handleDeleteOrder = (orderId: string) => {
-    if (confirm("Are you sure you want to delete/archive this purchase order invoice?")) {
-      onUpdateOrders(orders.filter(o => o.id !== orderId));
-      triggerToast("🗑️ Order deleted of records.");
+  const handleDeleteOrder = async (orderId: string) => {
+    const orderToDelete = orders.find(o => o.id === orderId);
+    if (!orderToDelete) return;
+
+    if (confirm("Are you sure you want to delete/archive this purchase order invoice? This will automatically restore the inventory stock for its items.")) {
+      try {
+        await restoreOrderStock(orderToDelete);
+        await deleteDoc(doc(db, "orders", orderId));
+        onUpdateOrders(orders.filter(o => o.id !== orderId));
+        triggerToast("🗑️ Order deleted and stock restored.");
+      } catch (err: any) {
+        console.error("Failed to delete order:", err);
+        triggerToast(`❌ Error deleting order: ${err.message || err}`);
+      }
     }
+  };
+
+  const handleSaveOrderEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingOrder) return;
+
+    const updated = orders.map(o => {
+      if (o.id === editingOrder.id) {
+        return editingOrder;
+      }
+      return o;
+    });
+
+    onUpdateOrders(updated);
+    setEditingOrder(null);
+    triggerToast(`✨ Sales Voucher ${editingOrder.id} successfully updated!`);
   };
 
   // --- REVIEWS MANAGEMENT ---
@@ -1327,12 +1877,290 @@ export default function AdminPanelModal({
     (p.zoomMaterial && p.zoomMaterial.toLowerCase().includes(searchQuery.toLowerCase()))
   );
 
-  const filteredOrders = orders.filter(o => 
+  const parseOrderDate = (dateStr: string): Date | null => {
+    if (!dateStr) return null;
+    const d = new Date(dateStr);
+    return isNaN(d.getTime()) ? null : d;
+  };
+
+  const getFilteredOrdersByDate = (ordersList: ClientOrder[]) => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    return ordersList.filter(o => {
+      const oDate = parseOrderDate(o.date);
+      if (!oDate) return true; // keep if parsing fails to avoid losing data
+
+      // 1. Search by exact date input (specific date selection e.g. YYYY-MM-DD)
+      if (orderSpecificDate) {
+        const targetDate = new Date(orderSpecificDate);
+        targetDate.setHours(0, 0, 0, 0);
+        const compDate = new Date(oDate);
+        compDate.setHours(0, 0, 0, 0);
+        if (compDate.getTime() !== targetDate.getTime()) {
+          return false;
+        }
+      }
+
+      // 2. Preset Date Ranges
+      if (orderDateRange === 'today') {
+        const compDate = new Date(oDate);
+        compDate.setHours(0, 0, 0, 0);
+        return compDate.getTime() === today.getTime();
+      }
+
+      if (orderDateRange === 'this-week') {
+        const compDate = new Date(oDate);
+        const oneWeekAgo = new Date();
+        oneWeekAgo.setDate(oneWeekAgo.getDate() - 7);
+        oneWeekAgo.setHours(0, 0, 0, 0);
+        return compDate >= oneWeekAgo;
+      }
+
+      if (orderDateRange === 'this-month') {
+        const compDate = new Date(oDate);
+        const oneMonthAgo = new Date();
+        oneMonthAgo.setDate(oneMonthAgo.getDate() - 30);
+        oneMonthAgo.setHours(0, 0, 0, 0);
+        return compDate >= oneMonthAgo;
+      }
+
+      if (orderDateRange === 'custom') {
+        const compDate = new Date(oDate);
+        compDate.setHours(0, 0, 0, 0);
+        if (orderStartDate) {
+          const start = new Date(orderStartDate);
+          start.setHours(0, 0, 0, 0);
+          if (compDate < start) return false;
+        }
+        if (orderEndDate) {
+          const end = new Date(orderEndDate);
+          end.setHours(23, 59, 59, 999);
+          if (compDate > end) return false;
+        }
+      }
+
+      return true;
+    });
+  };
+
+  const dateFiltered = getFilteredOrdersByDate(orders);
+  const filteredOrders = dateFiltered.filter(o => 
     o.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
     o.fullName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    o.phone.includes(searchQuery) ||
+    (o.phone && o.phone.includes(searchQuery)) ||
     o.paymentMethod.toLowerCase().includes(searchQuery.toLowerCase())
   );
+
+  const generateSalesReport = () => {
+    const targetOrders = orders || [];
+    
+    let totalRevenue = 0;
+    let completedCount = 0;
+    let pendingCount = 0;
+    let totalItems = 0;
+    const productSalesMap: { [key: string]: { qty: number; revenue: number } } = {};
+    const channelSales = { Web: 0, POS: 0 };
+    
+    // Detailed payment method inflows
+    const paymentInflows: { [key: string]: number } = {
+      'Cash': 0,
+      'telebirr': 0,
+      'C CBE Birr': 0,
+      'C CBE Transfer': 0,
+      'Credit Card': 0,
+      'Other': 0
+    };
+
+    // Calculate COGS
+    let totalCogs = 0;
+    let totalDiscounts = 0;
+
+    targetOrders.forEach(ord => {
+      const isCompleted = ord.status === 'Delivered' || ord.status === 'Completed' || ord.status === 'Shipped' || ord.status === 'Approved' || ord.status === 'Processing';
+      if (isCompleted) {
+        totalRevenue += ord.totalAmount;
+        totalDiscounts += (ord as any).discountAmount || 0;
+        completedCount++;
+
+        // Payment Inflows
+        const pm = ord.paymentMethod || 'Cash';
+        let pmKey = 'Other';
+        if (pm.toLowerCase().includes('cash')) pmKey = 'Cash';
+        else if (pm.toLowerCase().includes('telebirr')) pmKey = 'telebirr';
+        else if (pm.toLowerCase().includes('cbe birr') || pm.toLowerCase().includes('cbe-birr')) pmKey = 'C CBE Birr';
+        else if (pm.toLowerCase().includes('bank') || pm.toLowerCase().includes('transfer')) pmKey = 'C CBE Transfer';
+        else if (pm.toLowerCase().includes('card') || pm.toLowerCase().includes('visa') || pm.toLowerCase().includes('mastercard')) pmKey = 'Credit Card';
+        
+        paymentInflows[pmKey] = (paymentInflows[pmKey] || 0) + ord.totalAmount;
+
+        // COGS calculation
+        ord.items.forEach(item => {
+          const matchedProd = products.find(p => p.id === (item as any).id || p.id === (item as any).productId);
+          const itemPrice = item.price || (matchedProd ? matchedProd.price : 0);
+          const cogsUnit = matchedProd?.originalPrice && matchedProd.originalPrice < itemPrice 
+            ? matchedProd.originalPrice 
+            : itemPrice * 0.6; // 60% of price is cost
+          totalCogs += cogsUnit * item.quantity;
+        });
+
+      } else {
+        pendingCount++;
+      }
+      
+      ord.items.forEach(item => {
+        totalItems += item.quantity;
+        const name = item.name || "Abaya Premium";
+        if (!productSalesMap[name]) {
+          productSalesMap[name] = { qty: 0, revenue: 0 };
+        }
+        productSalesMap[name].qty += item.quantity;
+        productSalesMap[name].revenue += (item.price * item.quantity);
+      });
+
+      if (ord.id.startsWith("HWL-POS-") || ord.paymentMethod === 'POS' || ord.id.includes("POS")) {
+        channelSales.POS += ord.totalAmount;
+      } else {
+        channelSales.Web += ord.totalAmount;
+      }
+    });
+
+    const bestSellers = Object.keys(productSalesMap).map(name => ({
+      name,
+      quantity: productSalesMap[name].qty,
+      revenue: productSalesMap[name].revenue
+    })).sort((a, b) => b.quantity - a.quantity).slice(0, 5);
+
+    // 1. Profit Report metrics
+    const grossProfit = Math.max(0, totalRevenue - totalCogs);
+    const taxes = grossProfit * 0.15; // 15% VAT estimate
+    const netProfit = Math.max(0, grossProfit - taxes);
+    const profitMargin = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;
+
+    // 2. Balance Report metrics
+    const cashAsset = totalRevenue; // total completed sales
+    const inventoryAsset = products.reduce((sum, p) => sum + (p.price * getProductAvailableStock(p)), 0);
+    const accountsReceivable = targetOrders.filter(o => o.status === 'Pending').reduce((sum, o) => sum + (o.totalAmount || 0), 0);
+    const totalAssets = cashAsset + inventoryAsset + accountsReceivable;
+    const liabilities = taxes; // unpaid estimated tax
+    const ownersEquity = totalAssets - liabilities; // Balances assets exactly!
+
+    // 3. Daily & Monthly metrics
+    const todayStr = new Date().toISOString().split('T')[0];
+    const todayOrders = targetOrders.filter(o => o.date && o.date.slice(0, 10) === todayStr);
+    const todayRevenue = todayOrders.filter(o => o.status === 'Completed' || o.status === 'Delivered' || o.status === 'Shipped' || o.status === 'Approved' || o.status === 'Processing').reduce((sum, o) => sum + o.totalAmount, 0);
+
+    const thisMonthStr = new Date().toISOString().slice(0, 7); // YYYY-MM
+    const monthOrders = targetOrders.filter(o => o.date && o.date.slice(0, 7) === thisMonthStr);
+    const monthRevenue = monthOrders.filter(o => o.status === 'Completed' || o.status === 'Delivered' || o.status === 'Shipped' || o.status === 'Approved' || o.status === 'Processing').reduce((sum, o) => sum + o.totalAmount, 0);
+
+    // Trend charts
+    let chartData: Array<{ name: string; Sales: number; Orders: number }> = [];
+
+    if (reportPeriod === 'daily') {
+      const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      const last7Days = Array.from({ length: 7 }).map((_, i) => {
+        const d = new Date();
+        d.setDate(d.getDate() - i);
+        return d;
+      }).reverse();
+
+      chartData = last7Days.map(dateObj => {
+        const dateStr = dateObj.toISOString().split('T')[0];
+        const dayLabel = `${days[dateObj.getDay()]} (${dateObj.getMonth() + 1}/${dateObj.getDate()})`;
+        
+        let daySales = 0;
+        let dayOrders = 0;
+
+        targetOrders.forEach(ord => {
+          const ordDateStr = ord.date ? ord.date.slice(0, 10) : "";
+          if (ordDateStr === dateStr) {
+            daySales += ord.totalAmount;
+            dayOrders++;
+          }
+        });
+
+        return {
+          name: dayLabel,
+          Sales: daySales,
+          Orders: dayOrders
+        };
+      });
+    } else if (reportPeriod === 'weekly') {
+      chartData = Array.from({ length: 4 }).map((_, i) => {
+        const weekNum = 4 - i;
+        const weekLabel = `Week ${weekNum}`;
+        const endDay = new Date();
+        endDay.setDate(endDay.getDate() - (i * 7));
+        const startDay = new Date();
+        startDay.setDate(startDay.getDate() - ((i + 1) * 7));
+
+        let weekSales = 0;
+        let weekOrders = 0;
+
+        targetOrders.forEach(ord => {
+          const ordDate = parseOrderDate(ord.date);
+          if (ordDate && ordDate >= startDay && ordDate <= endDay) {
+            weekSales += ord.totalAmount;
+            weekOrders++;
+          }
+        });
+
+        return {
+          name: weekLabel,
+          Sales: weekSales,
+          Orders: weekOrders
+        };
+      }).reverse();
+    } else {
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      chartData = months.map((month, index) => {
+        let monthSales = 0;
+        let monthOrders = 0;
+
+        targetOrders.forEach(ord => {
+          const ordDate = parseOrderDate(ord.date);
+          if (ordDate && ordDate.getMonth() === index && ordDate.getFullYear() === 2026) {
+            monthSales += ord.totalAmount;
+            monthOrders++;
+          }
+        });
+
+        return {
+          name: month,
+          Sales: monthSales,
+          Orders: monthOrders
+        };
+      });
+    }
+
+    return {
+      totalRevenue,
+      completedCount,
+      pendingCount,
+      totalItems,
+      bestSellers,
+      channelSales,
+      chartData,
+      totalCogs,
+      totalDiscounts,
+      grossProfit,
+      taxes,
+      netProfit,
+      profitMargin,
+      cashAsset,
+      inventoryAsset,
+      accountsReceivable,
+      totalAssets,
+      liabilities,
+      ownersEquity,
+      paymentInflows,
+      todayRevenue,
+      todayOrdersCount: todayOrders.length,
+      monthRevenue,
+      monthOrdersCount: monthOrders.length
+    };
+  };
 
   return (
     <AnimatePresence>
@@ -1551,10 +2379,80 @@ export default function AdminPanelModal({
             <div className="w-full md:w-60 bg-[#FFF9FA] border-r border-[#F7D9E3]/70 p-4 shrink-0 flex flex-col overflow-y-auto select-none gap-3">
               
               {/* BRAND STYLE & ROLE INDICATOR */}
-              <div className="bg-white border border-[#F7D9E3] rounded-sm p-3 shadow-xs space-y-2 text-left">
-                <div className="flex items-center space-x-2">
-                  <div className="w-2.5 h-2.5 rounded-full bg-[#C8A46B] animate-pulse"></div>
-                  <span className="text-[10px] text-stone-500 font-extrabold uppercase tracking-widest">Boutique Console</span>
+              <div className="bg-white border border-[#F7D9E3] rounded-sm p-3 shadow-xs space-y-2 text-left relative">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center space-x-2">
+                    <div className="w-2.5 h-2.5 rounded-full bg-[#C8A46B] animate-pulse"></div>
+                    <span className="text-[10px] text-stone-500 font-extrabold uppercase tracking-widest">Boutique Console</span>
+                  </div>
+                  
+                  {/* Notification Center Trigger */}
+                  {(() => {
+                    // Check for active alerts (Low stock products or new orders)
+                    const lowStockAlerts = products.filter(p => getProductAvailableStock(p) < 5);
+                    const newWebOrders = (orders || []).filter(o => o.status === 'Pending');
+                    const alertCount = lowStockAlerts.length + newWebOrders.length;
+
+                    return (
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={() => setShowNotificationsHub(!showNotificationsHub)}
+                          className="p-1.5 hover:bg-stone-50 rounded-full transition-colors cursor-pointer text-stone-600 relative"
+                          title="View system alerts & notifications"
+                        >
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                          </svg>
+                          {alertCount > 0 && (
+                            <span className="absolute top-0 right-0 w-2 h-2 bg-[#801325] rounded-full animate-bounce" />
+                          )}
+                        </button>
+
+                        {/* Notifications Hub Dropdown */}
+                        {showNotificationsHub && (
+                          <div className="absolute right-0 top-7 z-50 w-64 bg-white border border-stone-200 rounded-sm shadow-lg p-3 text-left space-y-2.5 font-sans">
+                            <div className="flex justify-between items-center border-b border-stone-100 pb-1.5">
+                              <span className="text-[10px] font-black text-stone-900 uppercase tracking-wider">System Notifications</span>
+                              <span className="text-[8px] font-mono font-bold text-[#801325] bg-red-50 px-1.5 py-0.5 rounded-full">{alertCount} Active</span>
+                            </div>
+                            <div className="max-h-48 overflow-y-auto space-y-1.5 scrollbar-none">
+                              {alertCount === 0 ? (
+                                <p className="text-[9.5px] text-stone-400 italic py-3 text-center">No stock or order warnings at this time.</p>
+                              ) : (
+                                <>
+                                  {lowStockAlerts.map(p => (
+                                    <div key={p.id} className="p-1.5 bg-amber-50/50 border border-amber-100 rounded-xs flex flex-col">
+                                      <span className="text-[9px] font-black text-amber-900 uppercase tracking-wide">⚠️ Low Stock Warning</span>
+                                      <span className="text-[10px] font-bold text-stone-800 leading-tight mt-0.5">{p.name}</span>
+                                      <span className="text-[8.5px] text-amber-800 font-bold mt-0.5">Only {getProductAvailableStock(p)} items left!</span>
+                                    </div>
+                                  ))}
+                                  {newWebOrders.map(o => (
+                                    <div key={o.id} className="p-1.5 bg-red-50/50 border border-[#fcd5dc] rounded-xs flex flex-col">
+                                      <span className="text-[9px] font-black text-[#801325] uppercase tracking-wide">🆕 New Web Order</span>
+                                      <span className="text-[10px] font-bold text-stone-800 leading-tight mt-0.5">Customer: {o.fullName}</span>
+                                      <span className="text-[8.5px] text-[#801325] font-bold mt-0.5">Total: Br {o.totalAmount} (Pending)</span>
+                                    </div>
+                                  ))}
+                                </>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowNotificationsHub(false);
+                                triggerToast("Alerts checked! Take actions in the respective tabs.");
+                              }}
+                              className="w-full text-center text-[8.5px] font-black text-stone-500 uppercase tracking-wider bg-stone-50 hover:bg-stone-100 py-1 rounded-xs transition-colors cursor-pointer"
+                            >
+                              Close Panel
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
                 <h4 className="text-xs font-bold text-stone-850">Hawlet Collection</h4>
                 
@@ -1624,7 +2522,7 @@ export default function AdminPanelModal({
                   <span>Categories ({categories.length})</span>
                 </button>
 
-                {/* 4. ORDERS */}
+                {/* 4. SALES VOUCHERS */}
                 <button
                   onClick={() => { setActiveTab('orders'); setSearchQuery(''); }}
                   className={`flex-1 md:flex-none flex items-center space-x-3 px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider transition-all rounded-xs focus:outline-none whitespace-nowrap cursor-pointer ${
@@ -1634,8 +2532,8 @@ export default function AdminPanelModal({
                   }`}
                   id="tab-btn-orders"
                 >
-                  <ShoppingCart size={14} className={activeTab === 'orders' ? 'text-[#C8A46B]' : 'text-stone-450'} />
-                  <span>Orders ({orders.length})</span>
+                  <Printer size={14} className={activeTab === 'orders' ? 'text-[#C8A46B]' : 'text-stone-450'} />
+                  <span>Sales Vouchers ({orders.length})</span>
                 </button>
 
                 {/* 5. COUPONS */}
@@ -1747,7 +2645,7 @@ export default function AdminPanelModal({
                   id="tab-btn-subscribers"
                 >
                   <Mail size={14} className={activeTab === 'subscribers' ? 'text-[#C8A46B]' : 'text-stone-450'} />
-                  <span>Subscribers ({subscribers.length})</span>
+                  <span>Customers List (የደንበኞች ዝርዝር) ({subscribers.length})</span>
                 </button>
 
                 {/* 13. USERS */}
@@ -1778,7 +2676,21 @@ export default function AdminPanelModal({
                   <span>የሱቅ ሎጎ እና ሶሻል (Logo & Socials)</span>
                 </button>
 
-                {/* 15. SETTINGS */}
+                {/* 15. POS SYSTEM */}
+                <button
+                  onClick={() => { setActiveTab('pos'); setSearchQuery(''); }}
+                  className={`flex-1 md:flex-none flex items-center space-x-3 px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider transition-all rounded-xs focus:outline-none whitespace-nowrap cursor-pointer ${
+                    activeTab === 'pos'
+                      ? 'bg-[#F7D9E3] text-[#801325] border-l-3 border-[#C8A46B] shadow-xs'
+                      : 'hover:bg-[#fff0f3] text-stone-600'
+                  }`}
+                  id="tab-btn-pos"
+                >
+                  <Calculator size={14} className={activeTab === 'pos' ? 'text-[#C8A46B]' : 'text-stone-450'} />
+                  <span>POS የሽያጭ መመዝገቢያ (POS Sales)</span>
+                </button>
+
+                {/* 16. SETTINGS */}
                 <button
                   onClick={() => { setActiveTab('settings'); setSearchQuery(''); }}
                   className={`flex-1 md:flex-none flex items-center space-x-3 px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider transition-all rounded-xs focus:outline-none whitespace-nowrap cursor-pointer ${
@@ -1833,7 +2745,7 @@ export default function AdminPanelModal({
                     {activeTab === 'dashboard' ? 'HAWLET ANALYTICS & MONITORING' : null}
                     {activeTab === 'products' ? 'ACTIVE CREATIONS INVENTORY' : null}
                     {activeTab === 'categories' ? 'CURATED COLLECTION CATEGORIES' : null}
-                    {activeTab === 'orders' ? 'LIVE BOUTIQUE SALES ORDERS' : null}
+                    {activeTab === 'orders' ? 'HAWLET BOUTIQUE SALES VOUCHERS (የሽያጭ ደረሰኞች)' : null}
                     {activeTab === 'coupons' ? 'PROMOTIONS & DISCOUNT COUPONS' : null}
                     {activeTab === 'inventory' ? 'WAREHOUSE & STOCK TRACKING' : null}
                     {activeTab === 'reviews' ? 'GUEST RATINGS & FEEDBACK' : null}
@@ -1845,12 +2757,13 @@ export default function AdminPanelModal({
                     {activeTab === 'subscribers' ? 'SUBSCRIBED CUSTOMER CONTACTS (የደንበኞች ዝርዝር)' : null}
                     {activeTab === 'users' ? 'FIREBASE AUTHENTICATED USERS (የተጠቃሚዎች ዝርዝር)' : null}
                     {activeTab === 'settings' ? 'STORE PROFILE & SECURITY PERMISSIONS' : null}
+                    {activeTab === 'pos' ? 'HAWLET POINT OF SALE (POS) SYSTEM (የሽያጭ መመዝገቢያ)' : null}
                   </h3>
                   <span className="text-[10px] text-stone-500 font-bold uppercase tracking-wider block mt-1">
                     {activeTab === 'dashboard' ? 'Real-time sales charts, revenue metrics, and admin access tracking logs' : null}
                     {activeTab === 'products' ? 'Add, modify, duplicate, and retire dress choices instantly' : null}
                     {activeTab === 'categories' ? 'Rename, update subtitles, reset images on Curated Collections' : null}
-                    {activeTab === 'orders' ? 'Monitor sales orders, payment statuses, and invoice generation' : null}
+                    {activeTab === 'orders' ? 'Manage, search, edit, delete, and print sales vouchers, payment receipts, and invoices' : null}
                     {activeTab === 'coupons' ? 'Create percentage, fixed price discount, or free shipping coupons' : null}
                     {activeTab === 'inventory' ? 'Monitor stock quantities, warehouse allocations, and low stock warnings' : null}
                     {activeTab === 'reviews' ? 'Moderate and filter user ratings posted on homepage' : null}
@@ -1862,19 +2775,21 @@ export default function AdminPanelModal({
                     {activeTab === 'subscribers' ? 'View and manage boutique newsletter subscription registrations' : null}
                     {activeTab === 'users' ? 'Manage Firebase authenticated customers, display names, and roles (admin vs user)' : null}
                     {activeTab === 'settings' ? 'Update store location, taxes, notifications templates, and role permissions' : null}
+                    {activeTab === 'pos' ? 'Record in-store customer sales, adjust inventory automatically, and generate print-friendly professional receipts' : null}
                   </span>
                 </div>
 
                 {/* Filter and Add button depending on tab */}
                 <div className="flex items-center space-x-3 text-xs select-none">
-                  {(activeTab === 'products' || activeTab === 'orders' || activeTab === 'coupons') && (
+                  {(activeTab === 'products' || activeTab === 'orders' || activeTab === 'coupons' || activeTab === 'subscribers') && (
                     <div className="relative w-48 sm:w-56">
                       <Search size={13} className="text-[#C8A46B] absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         placeholder={
                           activeTab === 'products' ? "Search by name, category..." :
-                          activeTab === 'orders' ? "Search by client name, ID..." :
+                          activeTab === 'orders' ? "Search by Voucher ID, customer name, phone..." :
+                          activeTab === 'subscribers' ? "Search customers, phone, vouchers..." :
                           "Search by coupon code..."
                         }
                         value={searchQuery}
@@ -1882,6 +2797,17 @@ export default function AdminPanelModal({
                         className="w-full text-[11px] font-sans font-semibold pl-8 pr-3.5 py-1.5 border border-[#ffd1d9] bg-white hover:bg-[#fff9fa]/50 focus:bg-white focus:border-[#C8A46B] focus:ring-1 focus:ring-[#C8A46B]/30 rounded-sm focus:outline-none transition-all placeholder:text-stone-400"
                       />
                     </div>
+                  )}
+
+                  {activeTab === 'subscribers' && (
+                    <button
+                      onClick={handleExportCustomers}
+                      className="bg-[#801325] text-white hover:bg-[#9a1d33] text-[10px] font-extrabold px-4 py-2 uppercase tracking-widest rounded-sm focus:outline-none flex items-center space-x-1.5 active:scale-98 border border-[#ffccd5] shadow-xs hover:shadow transition-all cursor-pointer"
+                      id="admin-export-customers-btn"
+                    >
+                      <Download size={12} />
+                      <span>Export Customers (CSV)</span>
+                    </button>
                   )}
 
                   {activeTab === 'products' && !isAddingProduct && !editingProduct && (
@@ -3464,110 +4390,940 @@ export default function AdminPanelModal({
               {/* ------ VIEW: ORDERS (SIMULATED CLIENT PURCHASE TRANSACTIONS) ------ */}
               {activeTab === 'orders' && (
                 <div id="admin-orders-view" className="text-left font-sans text-xs">
-                  {filteredOrders.length === 0 ? (
-                    <div className="p-8 text-center bg-stone-150 border border-stone-200/50 rounded-sm select-none">
-                      <ShoppingCart size={22} className="mx-auto text-stone-400 mb-2" />
-                      <p className="font-black text-stone-850 uppercase tracking-widest leading-none mb-1">No Orders Logged</p>
-                      <p className="text-stone-500 text-[11px]">Go select abayas, place sandboxed checkout orders via Telebirr or CBE Birr, and they will log live here!</p>
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      {filteredOrders.map((ord, index) => (
-                        <div key={`${ord.id}-${index}`} className="bg-white border border-stone-200 rounded-xs p-4.5 space-y-3 shadow-xs">
-                          {/* Top coordination row */}
-                          <div className="flex flex-col sm:flex-row sm:items-baseline justify-between border-b border-stone-100 pb-2 gap-2 select-none">
-                            <div className="flex items-center space-x-2">
-                              <span className="font-extrabold text-stone-900 font-mono tracking-wider text-[12.5px] uppercase">{ord.id}</span>
-                              <span className="text-stone-300 text-xs">|</span>
-                              <span className="text-[10px] text-stone-400 font-bold">{ord.date}</span>
-                            </div>
+                  {editingOrder ? (
+                    <form onSubmit={handleSaveOrderEdit} className="bg-white border border-stone-250 p-5.5 rounded-sm space-y-4 shadow-sm animate-fadeIn">
+                      <div className="border-b border-stone-150 pb-3.5 flex justify-between items-center select-none">
+                        <div>
+                          <h4 className="text-xs font-black text-[#801325] uppercase tracking-widest">Edit Sales Voucher ({editingOrder.id})</h4>
+                          <p className="text-[9px] text-stone-400 uppercase font-bold tracking-wider">Modify customer details, payment, status, and itemized listings</p>
+                        </div>
+                        <div className="flex items-center space-x-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingOrder(null)}
+                            className="bg-stone-100 hover:bg-stone-200 text-stone-700 px-3.5 py-2 text-[9px] font-black uppercase tracking-widest rounded-xs focus:outline-none transition-all cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            className="bg-[#801325] hover:bg-[#600e1b] text-white px-4.5 py-2 text-[9px] font-black uppercase tracking-widest rounded-xs focus:outline-none transition-all shadow-xs cursor-pointer"
+                          >
+                            Save Voucher
+                          </button>
+                        </div>
+                      </div>
 
-                            <div className="flex items-center space-x-3.5">
-                              {/* Status badge selectors mapping */}
-                              <div>
-                                <span className="text-[9px] text-stone-400 font-extrabold tracking-wider uppercase mr-1">STATUS:</span>
-                                <select
-                                  value={ord.status}
-                                  onChange={(e) => handleUpdateOrderStatus(ord.id, e.target.value)}
-                                  className={`text-[9.5px] font-black uppercase px-2 py-0.5 rounded-sm border focus:outline-none cursor-pointer ${
-                                    ord.status === 'Delivered' ? 'bg-emerald-100 text-emerald-800 border-emerald-200' :
-                                    ord.status === 'Shipped' ? 'bg-blue-100 text-blue-850 border-blue-200' :
-                                    'bg-amber-100 text-amber-900 border-amber-250'
+                      {/* Customer Details section */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Customer Full Name (የደንበኛ ሙሉ ስም)</label>
+                          <input
+                            type="text"
+                            required
+                            value={editingOrder.fullName}
+                            onChange={(e) => setEditingOrder({ ...editingOrder, fullName: e.target.value })}
+                            className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Support Email / ID</label>
+                          <input
+                            type="email"
+                            required
+                            value={editingOrder.email}
+                            onChange={(e) => setEditingOrder({ ...editingOrder, email: e.target.value })}
+                            className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Phone Number (ስልክ ቁጥር)</label>
+                          <input
+                            type="text"
+                            value={editingOrder.phone || ""}
+                            onChange={(e) => setEditingOrder({ ...editingOrder, phone: e.target.value })}
+                            className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div className="sm:col-span-2">
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Delivery Address (አድራሻ)</label>
+                          <input
+                            type="text"
+                            required
+                            value={editingOrder.address}
+                            onChange={(e) => setEditingOrder({ ...editingOrder, address: e.target.value })}
+                            className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">City (ከተማ)</label>
+                          <input
+                            type="text"
+                            required
+                            value={editingOrder.city}
+                            onChange={(e) => setEditingOrder({ ...editingOrder, city: e.target.value })}
+                            className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Payment Method (ክፍያ ሁኔታ)</label>
+                          <select
+                            value={editingOrder.paymentMethod}
+                            onChange={(e) => setEditingOrder({ ...editingOrder, paymentMethod: e.target.value })}
+                            className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs cursor-pointer"
+                          >
+                            <option value="Cash">Cash</option>
+                            <option value="Telebirr">Telebirr</option>
+                            <option value="CBE Birr">CBE Birr</option>
+                            <option value="Bank Transfer">Bank Transfer</option>
+                            <option value="CBE Bank Transfer">CBE Bank Transfer</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Voucher Status (ሁኔታ)</label>
+                          <select
+                            value={editingOrder.status}
+                            onChange={(e) => setEditingOrder({ ...editingOrder, status: e.target.value })}
+                            className="w-full text-[11px] font-semibold px-3 py-2 border border-stone-200 bg-white focus:border-[#C8A46B] focus:outline-none rounded-xs cursor-pointer"
+                          >
+                            <option value="Pending">Pending</option>
+                            <option value="Shipped">In Transit</option>
+                            <option value="Delivered">Delivered</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase text-stone-500 tracking-wider mb-1">Grand Total Amount (ጠቅላላ ድምር)</label>
+                          <div className="relative">
+                            <input
+                              type="number"
+                              required
+                              min="0"
+                              value={editingOrder.totalAmount}
+                              onChange={(e) => setEditingOrder({ ...editingOrder, totalAmount: Math.max(0, Number(e.target.value)) })}
+                              className="w-full text-[11px] font-mono font-black px-3 py-2 border border-stone-200 bg-stone-50 focus:border-[#C8A46B] focus:outline-none rounded-xs"
+                            />
+                            <span className="absolute right-3 top-2.5 text-[10px] text-stone-400 font-bold uppercase">ETB</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {editingOrder.paymentMethod !== 'Cash' && (
+                        <div className="border border-dashed border-stone-200 rounded-sm p-4 bg-stone-50/50 space-y-2 animate-fadeIn">
+                          <span className="text-[9px] font-extrabold uppercase text-stone-500 tracking-wider block">Transfer Receipt / screenshot (የደረሰኝ ፎቶ)</span>
+                          <div className="flex items-center space-x-4">
+                            {editingOrder.receiptImage ? (
+                              <div className="relative group border border-stone-200 rounded-sm overflow-hidden bg-white p-1">
+                                <img src={editingOrder.receiptImage} alt="Receipt Preview" className="h-16 w-28 object-contain" />
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingOrder({ ...editingOrder, receiptImage: "" })}
+                                  className="absolute inset-0 bg-red-600/90 text-white text-[9px] font-black uppercase opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity cursor-pointer"
+                                >
+                                  Delete Image
+                                </button>
+                              </div>
+                            ) : (
+                              <label className="border border-dashed border-stone-300 hover:border-[#801325] bg-white hover:bg-[#fff5f6] text-stone-600 hover:text-[#801325] py-2 px-4 rounded-sm flex items-center justify-center space-x-2 cursor-pointer transition-colors select-none h-12 text-center">
+                                <Upload size={14} className="shrink-0" />
+                                <span className="text-[10px] font-black uppercase tracking-wider">ፎቶ አስገባ (Upload Photo)</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    if (file) {
+                                      triggerToast("⏳ Uploading order receipt photo...");
+                                      uploadImageToCloudinary(file)
+                                        .then((url) => {
+                                          setEditingOrder({ ...editingOrder, receiptImage: url });
+                                          triggerToast("📸 Receipt photo uploaded successfully!");
+                                        })
+                                        .catch((err) => {
+                                          console.error(err);
+                                          triggerToast("❌ Failed to upload receipt image.");
+                                        });
+                                    }
+                                  }}
+                                />
+                              </label>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Items Listing */}
+                      <div className="border border-stone-150 rounded-sm p-4 bg-stone-50/50 space-y-3">
+                        <div className="flex justify-between items-center border-b border-stone-200 pb-2">
+                          <span className="text-[9.5px] font-extrabold text-stone-500 uppercase tracking-wider">Itemized Voucher Products (የዕቃዎች ዝርዝር)</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const newItems = [...(editingOrder.items || []), { name: "New Abaya Dress", price: 0, quantity: 1 }];
+                              setEditingOrder({ ...editingOrder, items: newItems });
+                            }}
+                            className="text-[9px] font-black text-[#801325] hover:text-[#600e1b] uppercase tracking-widest flex items-center space-x-1 cursor-pointer"
+                          >
+                            <span>➕ Add New Row</span>
+                          </button>
+                        </div>
+
+                        {(!editingOrder.items || editingOrder.items.length === 0) ? (
+                          <p className="text-stone-400 italic text-center py-4 select-none">No items in this voucher. Add a row above.</p>
+                        ) : (
+                          <div className="space-y-3 max-h-60 overflow-y-auto pr-1">
+                            {editingOrder.items.map((item, idx) => (
+                              <div key={idx} className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3 pb-3 border-b border-stone-150 last:border-0 last:pb-0">
+                                <div className="flex-1">
+                                  <label className="block text-[8px] font-bold text-stone-400 uppercase mb-0.5">Product Name (ዕቃ ስም)</label>
+                                  <input
+                                    type="text"
+                                    required
+                                    value={item.name}
+                                    onChange={(e) => {
+                                      const updatedItems = [...editingOrder.items];
+                                      updatedItems[idx] = { ...item, name: e.target.value };
+                                      setEditingOrder({ ...editingOrder, items: updatedItems });
+                                    }}
+                                    className="w-full text-[10.5px] font-semibold px-2.5 py-1.5 border border-stone-200 bg-white focus:outline-none focus:border-[#C8A46B] rounded-xs"
+                                  />
+                                </div>
+                                <div className="w-full sm:w-28">
+                                  <label className="block text-[8px] font-bold text-stone-400 uppercase mb-0.5">Unit Price (ዋጋ)</label>
+                                  <div className="relative">
+                                    <input
+                                      type="number"
+                                      required
+                                      min="0"
+                                      value={item.price}
+                                      onChange={(e) => {
+                                        const updatedItems = [...editingOrder.items];
+                                        updatedItems[idx] = { ...item, price: Math.max(0, Number(e.target.value)) };
+                                        const newTotal = updatedItems.reduce((sum, it) => sum + (it.price * it.quantity), 0);
+                                        setEditingOrder({ ...editingOrder, items: updatedItems, totalAmount: newTotal });
+                                      }}
+                                      className="w-full text-[10.5px] font-semibold px-2.5 py-1.5 border border-stone-200 bg-white focus:outline-none focus:border-[#C8A46B] rounded-xs"
+                                    />
+                                    <span className="absolute right-2 top-2 text-[8px] text-stone-400 font-bold">ETB</span>
+                                  </div>
+                                </div>
+                                <div className="w-full sm:w-20">
+                                  <label className="block text-[8px] font-bold text-stone-400 uppercase mb-0.5">Qty (ብዛት)</label>
+                                  <input
+                                    type="number"
+                                    required
+                                    min="1"
+                                    value={item.quantity}
+                                    onChange={(e) => {
+                                      const updatedItems = [...editingOrder.items];
+                                      updatedItems[idx] = { ...item, quantity: Math.max(1, Number(e.target.value)) };
+                                      const newTotal = updatedItems.reduce((sum, it) => sum + (it.price * it.quantity), 0);
+                                      setEditingOrder({ ...editingOrder, items: updatedItems, totalAmount: newTotal });
+                                    }}
+                                    className="w-full text-[10.5px] font-semibold px-2.5 py-1.5 border border-stone-200 bg-white focus:outline-none focus:border-[#C8A46B] rounded-xs"
+                                  />
+                                </div>
+                                <div className="w-full sm:w-28 text-right pr-2 select-none self-center sm:self-end">
+                                  <span className="text-[8px] text-stone-400 block font-bold">SUBTOTAL</span>
+                                  <span className="text-[11px] font-extrabold text-stone-850 font-mono">{(item.price * item.quantity).toLocaleString()} ETB</span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const updatedItems = editingOrder.items.filter((_, i) => i !== idx);
+                                    const newTotal = updatedItems.reduce((sum, it) => sum + (it.price * it.quantity), 0);
+                                    setEditingOrder({ ...editingOrder, items: updatedItems, totalAmount: newTotal });
+                                  }}
+                                  className="p-1.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-xs transition-colors self-center sm:self-end cursor-pointer"
+                                  title="Remove item row"
+                                >
+                                  <Trash2 size={12} />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </form>
+                  ) : (
+                    <>
+                      {/* DATE SEARCH & ANALYTICS HEADER CONTROL PANEL */}
+                      <div className="bg-stone-50 border border-stone-200/80 rounded-xs p-4.5 mb-5 space-y-4">
+                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-stone-200/60">
+                          <div>
+                            <h4 className="text-xs font-black text-[#801325] uppercase tracking-wider flex items-center gap-1.5">
+                              <Calendar size={13} className="text-[#C8A46B]" />
+                              Voucher Filter & Report Center (የሽያጭ ሪፖርት)
+                            </h4>
+                            <p className="text-[9px] text-stone-400 font-bold uppercase tracking-wider mt-0.5">Filter sales logs by specific dates, preset periods, or view daily/weekly/monthly charts</p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setShowSalesReport(!showSalesReport)}
+                              className={`px-3 py-1.5 text-[9px] font-black uppercase tracking-widest rounded-xs transition-all border cursor-pointer ${
+                                showSalesReport 
+                                  ? 'bg-[#801325] text-white border-[#801325] shadow-xs' 
+                                  : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-100'
+                              }`}
+                            >
+                              📊 {showSalesReport ? 'Hide Report Dashboard' : 'View Report Dashboard'}
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* DATE FILTER CONTROLS */}
+                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-end text-[10.5px]">
+                          {/* Preset Ranges */}
+                          <div className="lg:col-span-5 space-y-1">
+                            <span className="block text-[8px] font-extrabold text-stone-400 uppercase tracking-wider">Date Period presets</span>
+                            <div className="flex flex-wrap gap-1 bg-white p-1 border border-stone-200 rounded-sm">
+                              {[
+                                { id: 'all', label: 'All Time' },
+                                { id: 'today', label: 'Today (ዛሬ)' },
+                                { id: 'this-week', label: '7 Days' },
+                                { id: 'this-month', label: '30 Days' },
+                                { id: 'custom', label: 'Custom' }
+                              ].map(range => (
+                                <button
+                                  key={range.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setOrderDateRange(range.id);
+                                    if (range.id !== 'custom') {
+                                      setOrderStartDate('');
+                                      setOrderEndDate('');
+                                    }
+                                  }}
+                                  className={`flex-1 px-2.5 py-1 text-[9px] font-black uppercase tracking-wider rounded-xs transition-all cursor-pointer ${
+                                    orderDateRange === range.id
+                                      ? 'bg-[#C8A46B] text-white'
+                                      : 'text-stone-600 hover:bg-stone-100'
                                   }`}
                                 >
-                                  <option value="Pending">Pending</option>
-                                  <option value="Shipped">In Transit</option>
-                                  <option value="Delivered">Delivered</option>
-                                </select>
-                              </div>
-
-                              <button
-                                onClick={() => handleDeleteOrder(ord.id)}
-                                className="text-red-500 hover:text-red-700 hover:bg-red-50 rounded-full p-1"
-                                title="Remove Invoice record"
-                              >
-                                <Trash2 size={12} />
-                              </button>
+                                  {range.label}
+                                </button>
+                              ))}
                             </div>
                           </div>
 
-                          {/* Order Details Column details */}
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4.5">
-                            {/* Client address and coordinates */}
-                            <div className="space-y-1">
-                              <span className="text-[9.5px] text-stone-400 font-extrabold uppercase tracking-wide block">CUSTOMER CONTACTS</span>
-                              <p className="font-black text-stone-900 leading-none">{ord.fullName}</p>
-                              <p className="text-stone-500 text-[11px] font-medium leading-none mt-1">{ord.email}</p>
-                              <p className="text-stone-800 text-[11px] font-bold font-mono tracking-wide leading-none mt-1">{ord.phone || "No phone logged"}</p>
-                            </div>
-
-                            {/* Destination coordinates */}
-                            <div className="space-y-1">
-                              <span className="text-[9.5px] text-stone-400 font-extrabold uppercase tracking-wide block">DELIVERY ADDRESS</span>
-                              <p className="text-stone-700 leading-tight font-medium">{ord.address}</p>
-                              <p className="text-stone-500 text-[10.5px] font-bold">{ord.city}, Ethiopia</p>
-                            </div>
-
-                            {/* settlement total */}
-                            <div className="space-y-1">
-                              <span className="text-[9.5px] text-stone-400 font-extrabold uppercase tracking-wide block">GRAND TOTAL</span>
-                              <span className="font-extrabold tracking-wider text-stone-900 text-sm block">Br {ord.totalAmount.toLocaleString('en-US')}</span>
-                              <span className="text-[9px] font-black uppercase bg-stone-100 text-stone-800 px-2 py-0.5 rounded-sm tracking-widest inline-block mt-1 font-mono">{ord.paymentMethod}</span>
-                            </div>
-
-                            {/* Payment Receipt screen upload preview */}
-                            <div className="space-y-1">
-                              <span className="text-[9.5px] text-stone-400 font-extrabold uppercase tracking-wide block">ክፍያ ደረሰኝ / TRANSFER RECEIPT</span>
-                              {ord.receiptImage ? (
-                                <div className="mt-1 select-none">
-                                  <a href={ord.receiptImage} target="_blank" rel="noopener noreferrer" className="inline-block relative group border border-stone-200 hover:border-stone-500 rounded-sm overflow-hidden p-0.5 bg-white cursor-zoom-in transition-all">
-                                    <img src={ord.receiptImage} alt="Receipt Screenshot" className="h-10 w-20 object-contain" />
-                                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[8px] font-bold uppercase tracking-wider">
-                                      VIEW IMAGE
-                                    </div>
-                                  </a>
-                                </div>
-                              ) : (
-                                <span className="block text-[11px] text-stone-400 italic font-medium pt-1 select-none">No receipt uploaded</span>
+                          {/* Specific Single Date Picker */}
+                          <div className="lg:col-span-3 space-y-1">
+                            <span className="block text-[8px] font-extrabold text-stone-400 uppercase tracking-wider">Search Specific Date (የተወሰነ ቀን)</span>
+                            <div className="relative">
+                              <input
+                                type="date"
+                                value={orderSpecificDate}
+                                onChange={(e) => {
+                                  setOrderSpecificDate(e.target.value);
+                                  setOrderDateRange('all'); // Clear range if they pick specific date
+                                }}
+                                className="w-full text-[10.5px] font-semibold px-2.5 py-1 border border-stone-200 bg-white focus:outline-none focus:border-[#C8A46B] rounded-xs h-7 cursor-pointer"
+                              />
+                              {orderSpecificDate && (
+                                <button
+                                  type="button"
+                                  onClick={() => setOrderSpecificDate('')}
+                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-red-500 font-bold"
+                                  title="Clear specific date"
+                                >
+                                  ✕
+                                </button>
                               )}
                             </div>
                           </div>
 
-                          {/* Products list detail */}
-                          <div className="bg-stone-50/70 p-3.5 border border-stone-150 rounded-sm">
-                            <span className="text-[9px] text-stone-400 font-extrabold block uppercase tracking-wide mb-1.5">ITEMS PURCHASED</span>
-                            <div className="space-y-1 text-[11.5px] text-stone-600 font-medium">
-                              {ord.items.map((item, idx) => (
-                                <div key={idx} className="flex justify-between items-baseline">
-                                  <span>{item.name} <span className="text-stone-400 text-[10px] font-extrabold ml-1">x{item.quantity}</span></span>
-                                  <span className="font-bold text-stone-800">Br {(item.price * item.quantity).toLocaleString('en-US')}</span>
-                                </div>
-                              ))}
+                          {/* Custom date range fields (only shown if Custom selected) */}
+                          <div className="lg:col-span-4 grid grid-cols-2 gap-2">
+                            <div>
+                              <span className="block text-[8px] font-extrabold text-stone-400 uppercase tracking-wider">Start Date</span>
+                              <input
+                                type="date"
+                                disabled={orderDateRange !== 'custom'}
+                                value={orderStartDate}
+                                onChange={(e) => setOrderStartDate(e.target.value)}
+                                className={`w-full text-[10.5px] font-semibold px-2.5 py-1 border rounded-xs h-7 focus:outline-none cursor-pointer ${
+                                  orderDateRange === 'custom' ? 'bg-white border-stone-200 focus:border-[#C8A46B]' : 'bg-stone-150 text-stone-400 border-stone-200'
+                                }`}
+                              />
+                            </div>
+                            <div>
+                              <span className="block text-[8px] font-extrabold text-stone-400 uppercase tracking-wider">End Date</span>
+                              <input
+                                type="date"
+                                disabled={orderDateRange !== 'custom'}
+                                value={orderEndDate}
+                                onChange={(e) => setOrderEndDate(e.target.value)}
+                                className={`w-full text-[10.5px] font-semibold px-2.5 py-1 border rounded-xs h-7 focus:outline-none cursor-pointer ${
+                                  orderDateRange === 'custom' ? 'bg-white border-stone-200 focus:border-[#C8A46B]' : 'bg-stone-150 text-stone-400 border-stone-200'
+                                }`}
+                              />
                             </div>
                           </div>
                         </div>
-                      ))}
-                    </div>
+
+                        {/* SALES REPORT GRAPHICS & KEY INSIGHTS */}
+                        {showSalesReport && (
+                          <div className="border-t border-stone-200/60 pt-4 space-y-4 animate-fadeIn">
+                            {/* Period Switcher & Header */}
+                            <div className="flex items-center justify-between">
+                              <h5 className="text-[10px] font-black uppercase tracking-widest text-[#801325]">📊 Business Intelligence Summary</h5>
+                              <div className="flex bg-stone-200/60 p-0.5 rounded-sm border border-stone-250/50">
+                                {[
+                                  { id: 'daily', label: 'Daily (ዕለታዊ)' },
+                                  { id: 'weekly', label: 'Weekly (ሳምንታዊ)' },
+                                  { id: 'monthly', label: 'Monthly (ወርሃዊ)' }
+                                ].map(p => (
+                                  <button
+                                    key={p.id}
+                                    type="button"
+                                    onClick={() => setReportPeriod(p.id as any)}
+                                    className={`px-3 py-1 text-[8.5px] font-black uppercase tracking-wider rounded-xs transition-all cursor-pointer ${
+                                      reportPeriod === p.id ? 'bg-[#801325] text-white' : 'text-stone-600 hover:text-stone-700'
+                                    }`}
+                                  >
+                                    {p.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            {/* Reports Bento Grid */}
+                            {(() => {
+                              const report = generateSalesReport();
+                              return (
+                                <div className="space-y-4">
+                                  {/* Sub Tab Navigation */}
+                                  <div className="flex border-b border-stone-200/60 pb-1.5 space-x-6 overflow-x-auto scrollbar-none select-none">
+                                    {[
+                                      { id: 'overview', label: '📊 Revenue Overview' },
+                                      { id: 'balance', label: '⚖️ Balance Report' },
+                                      { id: 'income', label: '💰 Income Report' },
+                                      { id: 'profit', label: '📈 Profit margins' },
+                                      { id: 'cashflow', label: '💸 Cash Flow Ledger' }
+                                    ].map((sub) => (
+                                      <button
+                                        key={sub.id}
+                                        type="button"
+                                        onClick={() => setReportTab(sub.id as any)}
+                                        className={`text-[10px] font-bold uppercase tracking-wider pb-1.5 transition-all border-b-2 whitespace-nowrap cursor-pointer ${
+                                          reportTab === sub.id
+                                            ? 'border-[#801325] text-[#801325]'
+                                            : 'border-transparent text-stone-400 hover:text-stone-700'
+                                        }`}
+                                      >
+                                        {sub.label}
+                                      </button>
+                                    ))}
+                                  </div>
+
+                                  {/* Tab Contents */}
+                                  {reportTab === 'overview' && (
+                                    <div className="space-y-4 animate-fade-in">
+                                      {/* Quick widgets */}
+                                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                                        <div className="bg-white border border-stone-200/80 p-3 rounded-xs text-left shadow-2xs">
+                                          <span className="block text-[8px] font-extrabold text-stone-400 uppercase tracking-widest text-stone-500">Gross Sales (የተጣራ ገቢ)</span>
+                                          <span className="block text-[14px] font-extrabold tracking-tight text-stone-900 font-mono mt-1">
+                                            Br {report.totalRevenue.toLocaleString('en-US')}
+                                          </span>
+                                          <span className="block text-[8px] font-bold text-emerald-600 mt-0.5">▲ Real-time settled</span>
+                                        </div>
+
+                                        <div className="bg-white border border-stone-200/80 p-3 rounded-xs text-left shadow-2xs">
+                                          <span className="block text-[8px] font-extrabold text-stone-400 uppercase tracking-widest text-stone-500">Vouchers Issued (ትዕዛዞች)</span>
+                                          <span className="block text-[14px] font-extrabold tracking-tight text-[#801325] font-mono mt-1">
+                                            {report.completedCount + report.pendingCount}
+                                          </span>
+                                          <span className="block text-[8px] font-bold text-stone-500 mt-0.5">
+                                            {report.completedCount} Settled | {report.pendingCount} Pending
+                                          </span>
+                                        </div>
+
+                                        <div className="bg-white border border-stone-200/80 p-3 rounded-xs text-left shadow-2xs">
+                                          <span className="block text-[8px] font-extrabold text-stone-400 uppercase tracking-widest text-stone-500">Pieces Sold (የተሸጡ አልባሳት)</span>
+                                          <span className="block text-[14px] font-extrabold tracking-tight text-amber-950 font-mono mt-1">
+                                            {report.totalItems} Pcs
+                                          </span>
+                                          <span className="block text-[8px] font-bold text-stone-500 mt-0.5">Average {report.totalItems ? Math.round(report.totalRevenue / report.totalItems) : 0} ETB / piece</span>
+                                        </div>
+
+                                        <div className="bg-white border border-stone-200/80 p-3 rounded-xs text-left shadow-2xs">
+                                          <span className="block text-[8px] font-extrabold text-stone-400 uppercase tracking-widest text-stone-500">Average Order Value</span>
+                                          <span className="block text-[14px] font-extrabold tracking-tight text-stone-900 font-mono mt-1">
+                                            Br {report.completedCount ? Math.round(report.totalRevenue / report.completedCount).toLocaleString() : 0}
+                                          </span>
+                                          <span className="block text-[8px] font-bold text-emerald-600 mt-0.5">Web vs POS breakdown</span>
+                                        </div>
+                                      </div>
+
+                                      {/* Main Graph Panel and Details Column */}
+                                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                                        {/* Recharts chart block */}
+                                        <div className="lg:col-span-8 bg-white border border-stone-200 rounded-sm p-4 h-64 shadow-2xs flex flex-col justify-between">
+                                          <div className="flex justify-between items-baseline mb-2">
+                                            <span className="text-[9px] font-black uppercase text-stone-500 tracking-wider">
+                                              Sales Trend Chart ({reportPeriod === 'daily' ? 'Last 7 Days' : reportPeriod === 'weekly' ? 'Last 4 Weeks' : '2026 Monthly Breakdown'})
+                                            </span>
+                                            <span className="text-[8.5px] font-mono font-bold text-stone-450 uppercase">Values in ETB</span>
+                                          </div>
+
+                                          <div className="flex-1 w-full min-h-[170px]">
+                                            <ResponsiveContainer width="100%" height="100%">
+                                              <AreaChart data={report.chartData}>
+                                                <defs>
+                                                  <linearGradient id="salesGrad" x1="0" y1="0" x2="0" y2="1">
+                                                    <stop offset="5%" stopColor="#801325" stopOpacity={0.25}/>
+                                                    <stop offset="95%" stopColor="#801325" stopOpacity={0.0}/>
+                                                  </linearGradient>
+                                                </defs>
+                                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
+                                                <XAxis 
+                                                  dataKey="name" 
+                                                  tick={{ fontSize: 8, fill: '#666', fontWeight: 700 }} 
+                                                  axisLine={{ stroke: '#ddd' }}
+                                                  tickLine={false}
+                                                />
+                                                <YAxis 
+                                                  tick={{ fontSize: 8, fill: '#666', fontWeight: 600 }} 
+                                                  axisLine={{ stroke: '#ddd' }}
+                                                  tickLine={false}
+                                                />
+                                                <Tooltip 
+                                                  contentStyle={{ fontSize: 10, background: '#fff', border: '1px solid #ccc', borderRadius: 2 }}
+                                                />
+                                                <Area 
+                                                  type="monotone" 
+                                                  dataKey="Sales" 
+                                                  stroke="#801325" 
+                                                  strokeWidth={2} 
+                                                  fillOpacity={1} 
+                                                  fill="url(#salesGrad)" 
+                                                />
+                                              </AreaChart>
+                                            </ResponsiveContainer>
+                                          </div>
+                                        </div>
+
+                                        {/* Side Info Panel: Top Items & Channel Splitting */}
+                                        <div className="lg:col-span-4 flex flex-col gap-3.5">
+                                          {/* Top Sales Products */}
+                                          <div className="bg-white border border-stone-200 rounded-sm p-4.5 flex-1 shadow-2xs text-left">
+                                            <h6 className="text-[9px] font-black uppercase text-stone-500 tracking-wider mb-2 border-b border-stone-100 pb-1.5 flex items-center justify-between">
+                                              <span>🔥 Top Selling abayas</span>
+                                              <span>Qty / Rev</span>
+                                            </h6>
+                                            {report.bestSellers.length === 0 ? (
+                                              <p className="text-stone-400 italic text-[10px] py-4">No purchases captured yet</p>
+                                            ) : (
+                                              <div className="space-y-2">
+                                                {report.bestSellers.map((item, i) => (
+                                                  <div key={i} className="flex justify-between items-center text-[10px]">
+                                                    <div className="flex items-center space-x-1.5 w-3/5">
+                                                      <span className="font-extrabold text-[#C8A46B]">{i + 1}.</span>
+                                                      <span className="font-black text-stone-850 truncate" title={item.name}>{item.name}</span>
+                                                    </div>
+                                                    <div className="text-right w-2/5 text-stone-600">
+                                                      <span className="font-extrabold text-stone-900 block leading-tight">{item.quantity} units</span>
+                                                      <span className="text-[8px] font-mono text-stone-400 block font-bold">Br {item.revenue.toLocaleString()}</span>
+                                                    </div>
+                                                  </div>
+                                                ))}
+                                              </div>
+                                            )}
+                                          </div>
+
+                                          {/* Channels Split */}
+                                          <div className="bg-stone-900 text-stone-100 rounded-sm p-4 shadow-2xs text-left">
+                                            <span className="block text-[8px] font-extrabold text-stone-400 uppercase tracking-widest mb-2 border-b border-stone-800 pb-1">CHANNEL SETTLEMENT</span>
+                                            <div className="space-y-2">
+                                              <div className="flex justify-between text-[10px]">
+                                                <span className="font-bold flex items-center gap-1">🌐 Web Storefront Sales:</span>
+                                                <span className="font-mono font-black text-emerald-400">Br {report.channelSales.Web.toLocaleString()}</span>
+                                              </div>
+                                              <div className="flex justify-between text-[10px]">
+                                                <span className="font-bold flex items-center gap-1">🧮 POS In-Store Sales:</span>
+                                                <span className="font-mono font-black text-[#F7D9E3]">Br {report.channelSales.POS.toLocaleString()}</span>
+                                              </div>
+                                              <div className="relative pt-1">
+                                                <div className="overflow-hidden h-1.5 text-xs flex rounded bg-stone-800">
+                                                  <div 
+                                                    style={{ width: `${Math.round((report.channelSales.Web / Math.max(1, report.channelSales.Web + report.channelSales.POS)) * 100) || 50}%` }} 
+                                                    className="shadow-none flex flex-col text-center whitespace-nowrap text-white justify-center bg-emerald-500" 
+                                                  />
+                                                  <div 
+                                                    style={{ width: `${Math.round((report.channelSales.POS / Math.max(1, report.channelSales.Web + report.channelSales.POS)) * 100) || 50}%` }} 
+                                                    className="shadow-none flex flex-col text-center whitespace-nowrap text-white justify-center bg-[#801325]" 
+                                                  />
+                                                </div>
+                                                <div className="flex justify-between text-[7px] text-stone-400 uppercase font-black tracking-wider mt-1.5">
+                                                  <span>Web ({Math.round((report.channelSales.Web / Math.max(1, report.channelSales.Web + report.channelSales.POS)) * 100) || 0}%)</span>
+                                                  <span>POS ({Math.round((report.channelSales.POS / Math.max(1, report.channelSales.Web + report.channelSales.POS)) * 100) || 0}%)</span>
+                                                </div>
+                                              </div>
+                                            </div>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {reportTab === 'balance' && (
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-left animate-fade-in pt-1">
+                                      {/* ASSETS */}
+                                      <div className="bg-white border border-stone-200 rounded-sm p-4.5 space-y-3 shadow-2xs">
+                                        <h5 className="text-[10px] font-black text-[#801325] uppercase tracking-wider border-b border-stone-100 pb-1.5">Assets (የሀብት መጠን)</h5>
+                                        <div className="space-y-2 text-[11px]">
+                                          <div className="flex justify-between pb-1 border-b border-stone-50">
+                                            <span className="text-stone-500 font-bold">Cash Assets (ጥሬ ገንዘብ)</span>
+                                            <span className="font-mono font-bold text-stone-900">Br {report.cashAsset.toLocaleString()}</span>
+                                          </div>
+                                          <div className="flex justify-between pb-1 border-b border-stone-50">
+                                            <span className="text-stone-500 font-bold">Inventory Valuation (አልባሳት በዋጋ)</span>
+                                            <span className="font-mono font-bold text-stone-900">Br {report.inventoryAsset.toLocaleString()}</span>
+                                          </div>
+                                          <div className="flex justify-between pb-1 border-b border-stone-50">
+                                            <span className="text-stone-500 font-bold">Accounts Receivable (ያልተከፈሉ)</span>
+                                            <span className="font-mono font-bold text-stone-900">Br {report.accountsReceivable.toLocaleString()}</span>
+                                          </div>
+                                          <div className="flex justify-between border-t border-dashed border-stone-200 pt-2 font-black text-stone-900 text-xs">
+                                            <span>TOTAL ASSETS</span>
+                                            <span className="font-mono text-emerald-600">Br {report.totalAssets.toLocaleString()}</span>
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      {/* LIABILITIES & EQUITY */}
+                                      <div className="bg-white border border-stone-200 rounded-sm p-4.5 space-y-3 shadow-2xs">
+                                        <h5 className="text-[10px] font-black text-amber-800 uppercase tracking-wider border-b border-stone-100 pb-1.5">Liabilities & Equity (ዕዳ እና ካፒታል)</h5>
+                                        <div className="space-y-2 text-[11px]">
+                                          <div className="flex justify-between pb-1 border-b border-stone-50">
+                                            <span className="text-stone-500 font-bold">Estimated Accrued Tax (የቀረጥ ዕዳ - 15% VAT)</span>
+                                            <span className="font-mono font-bold text-stone-900">Br {report.liabilities.toLocaleString()}</span>
+                                          </div>
+                                          <div className="flex justify-between pb-1 border-b border-stone-50">
+                                            <span className="text-stone-500 font-bold">Retained Earnings & Owner's Equity</span>
+                                            <span className="font-mono font-bold text-stone-900">Br {report.ownersEquity.toLocaleString()}</span>
+                                          </div>
+                                          <div className="flex justify-between border-t border-dashed border-stone-200 pt-2 font-black text-stone-900 text-xs">
+                                            <span>TOTAL LIABILITIES & EQUITY</span>
+                                            <span className="font-mono text-stone-900">Br {report.totalAssets.toLocaleString()}</span>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {reportTab === 'income' && (
+                                    <div className="bg-white border border-stone-200 rounded-sm p-5 space-y-4 text-left animate-fade-in shadow-2xs pt-1">
+                                      <div className="flex justify-between items-center border-b border-stone-100 pb-2">
+                                        <h5 className="text-[10px] font-black text-[#801325] uppercase tracking-wider">Statement of Financial Performance (ገቢና ወጪ መግለጫ)</h5>
+                                        <span className="text-[9px] font-mono text-stone-400">Standard Period: 2026 Year-to-Date</span>
+                                      </div>
+                                      
+                                      <div className="space-y-3 text-[11px]">
+                                        <div className="flex justify-between border-b border-stone-50 pb-1.5">
+                                          <span className="font-bold text-stone-800">Gross Revenues (ጠቅላላ ሽያጭ ገቢ)</span>
+                                          <span className="font-mono font-extrabold text-stone-900">Br {report.totalRevenue.toLocaleString()}</span>
+                                        </div>
+                                        <div className="flex justify-between border-b border-stone-50 pb-1.5">
+                                          <span className="font-bold text-stone-800">Cost of Goods Sold (COGS - አልባሳት ግዥ ወጪ)</span>
+                                          <span className="font-mono text-red-600">- Br {report.totalCogs.toLocaleString()}</span>
+                                        </div>
+                                        <div className="flex justify-between border-b border-stone-50 pb-1.5">
+                                          <span className="font-bold text-stone-800">Boutique Promo Discounts Allowed</span>
+                                          <span className="font-mono text-stone-500">- Br {report.totalDiscounts.toLocaleString()}</span>
+                                        </div>
+                                        <div className="flex justify-between border-b border-stone-50 pb-1.5 font-bold text-stone-900">
+                                          <span>GROSS OPERATING PROFIT</span>
+                                          <span className="font-mono">Br {report.grossProfit.toLocaleString()}</span>
+                                        </div>
+                                        <div className="flex justify-between border-b border-stone-50 pb-1.5">
+                                          <span className="font-bold text-stone-800">Estimated Corporate Taxes (15% VAT Value)</span>
+                                          <span className="font-mono text-red-600">- Br {report.taxes.toLocaleString()}</span>
+                                        </div>
+                                        <div className="flex justify-between border-t border-stone-200 pt-3 font-black text-stone-900 text-xs">
+                                          <span className="text-[#801325]">NET ADJUSTED INCOME (የተጣራ የትርፍ መጠን)</span>
+                                          <span className="font-mono text-emerald-600">Br {report.netProfit.toLocaleString()}</span>
+                                        </div>
+                                      </div>
+                                      
+                                      {/* Daily vs Monthly widgets inside Income report */}
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-stone-100">
+                                        <div className="bg-stone-50 p-2.5 rounded-xs">
+                                          <span className="block text-[8px] font-extrabold text-stone-400 uppercase tracking-wider">Today's Inflow (የዛሬ ገቢ)</span>
+                                          <span className="block text-xs font-mono font-bold mt-1 text-stone-900">Br {report.todayRevenue.toLocaleString()}</span>
+                                          <span className="block text-[8px] text-stone-400 mt-0.5">{report.todayOrdersCount} orders placed</span>
+                                        </div>
+                                        <div className="bg-stone-50 p-2.5 rounded-xs">
+                                          <span className="block text-[8px] font-extrabold text-stone-400 uppercase tracking-wider">This Month Inflow (የዚህ ወር)</span>
+                                          <span className="block text-xs font-mono font-bold mt-1 text-stone-900">Br {report.monthRevenue.toLocaleString()}</span>
+                                          <span className="block text-[8px] text-stone-400 mt-0.5">{report.monthOrdersCount} orders placed</span>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {reportTab === 'profit' && (
+                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-left animate-fade-in pt-1">
+                                      {/* Margin stats */}
+                                      <div className="bg-white border border-stone-200 rounded-sm p-4.5 space-y-3 shadow-2xs md:col-span-1 flex flex-col justify-between">
+                                        <div>
+                                          <h5 className="text-[10px] font-black text-stone-500 uppercase tracking-wider border-b border-stone-100 pb-1.5">Operating Profit Margin</h5>
+                                          <div className="py-6 text-center">
+                                            <span className="text-3xl font-mono font-black text-emerald-600">{report.profitMargin.toFixed(1)}%</span>
+                                            <p className="text-[8px] text-stone-400 uppercase tracking-widest font-black mt-2">Adjusted Profit Ratio</p>
+                                          </div>
+                                        </div>
+                                        <p className="text-[8px] text-stone-400 font-semibold bg-stone-50 p-2 rounded-xs">Calculated reactively as (Net Income / Total Revenue) * 100.</p>
+                                      </div>
+
+                                      {/* Cost breakdown */}
+                                      <div className="bg-white border border-stone-200 rounded-sm p-4.5 space-y-3 shadow-2xs md:col-span-2">
+                                        <h5 className="text-[10px] font-black text-[#801325] uppercase tracking-wider border-b border-stone-100 pb-1.5">COGS to Sales Ratio Analysis</h5>
+                                        <div className="space-y-4">
+                                          <div>
+                                            <div className="flex justify-between text-[10px] font-bold text-stone-600 mb-1">
+                                              <span>Cost of Goods Sold (Manufacturing & Import Outlays)</span>
+                                              <span>{report.totalRevenue ? Math.round((report.totalCogs / report.totalRevenue) * 100) : 60}%</span>
+                                            </div>
+                                            <div className="w-full bg-stone-100 rounded-full h-2">
+                                              <div className="bg-amber-800 h-2 rounded-full" style={{ width: `${report.totalRevenue ? Math.round((report.totalCogs / report.totalRevenue) * 100) : 60}%` }}></div>
+                                            </div>
+                                          </div>
+                                          <div>
+                                            <div className="flex justify-between text-[10px] font-bold text-stone-600 mb-1">
+                                              <span>Net Profit Retention</span>
+                                              <span>{report.totalRevenue ? Math.round((report.netProfit / report.totalRevenue) * 100) : 40}%</span>
+                                            </div>
+                                            <div className="w-full bg-stone-100 rounded-full h-2">
+                                              <div className="bg-emerald-600 h-2 rounded-full" style={{ width: `${report.totalRevenue ? Math.round((report.netProfit / report.totalRevenue) * 100) : 40}%` }}></div>
+                                            </div>
+                                          </div>
+                                          <div className="bg-[#fffcf0] p-3 border border-amber-100 rounded-xs">
+                                            <p className="text-[9px] leading-relaxed text-amber-900 font-bold">
+                                              💡 <strong>Tip:</strong> Keep COGS ratio below 65% to safeguard high premium margins on luxury abaya and Dirac fabrics.
+                                            </p>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {reportTab === 'cashflow' && (
+                                    <div className="bg-white border border-stone-200 rounded-sm p-5 space-y-4 text-left animate-fade-in shadow-2xs pt-1">
+                                      <div className="flex justify-between items-center border-b border-stone-100 pb-2">
+                                        <h5 className="text-[10px] font-black text-stone-850 uppercase tracking-wider">Dynamic Cash Flow Ledger (የጥሬ ገንዘብ ፍሰት)</h5>
+                                        <span className="text-[9px] font-black text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full uppercase tracking-wider">Real-time inflows</span>
+                                      </div>
+                                      
+                                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                        {/* INFLOWS BY METHOD */}
+                                        <div className="space-y-3">
+                                          <span className="block text-[8px] font-black text-emerald-600 uppercase tracking-widest">Inflows (ተቀባይነት ያላቸው ክፍያዎች)</span>
+                                          <div className="space-y-2">
+                                            {Object.entries(report.paymentInflows).map(([method, amount]) => (
+                                              <div key={method} className="flex justify-between text-[11px] border-b border-stone-50 pb-1">
+                                                <span className="text-stone-500 font-semibold">{method} Channel:</span>
+                                                <span className="font-mono font-bold text-stone-900">Br {(amount as number).toLocaleString()}</span>
+                                              </div>
+                                            ))}
+                                            <div className="flex justify-between border-t border-stone-100 pt-2 text-[11px] font-black text-stone-950">
+                                              <span>Total Settled Cash Inflows</span>
+                                              <span className="font-mono text-emerald-600">Br {report.totalRevenue.toLocaleString()}</span>
+                                            </div>
+                                          </div>
+                                        </div>
+
+                                        {/* OUTFLOWS ESTIMATOR */}
+                                        <div className="space-y-3">
+                                          <span className="block text-[8px] font-black text-[#801325] uppercase tracking-widest">Outflows Ledger (ወጪዎች)</span>
+                                          <div className="space-y-2 text-[11px]">
+                                            <div className="flex justify-between border-b border-[#fff5f5] pb-1">
+                                              <span className="text-stone-500 font-semibold">Inventory Acquisitions:</span>
+                                              <span className="font-mono font-bold text-stone-900">Br {report.totalCogs.toLocaleString()}</span>
+                                            </div>
+                                            <div className="flex justify-between border-b border-[#fff5f5] pb-1">
+                                              <span className="text-stone-500 font-semibold">Corporate Taxes & Accruals:</span>
+                                              <span className="font-mono font-bold text-stone-900">Br {report.taxes.toLocaleString()}</span>
+                                            </div>
+                                            <div className="flex justify-between border-t border-stone-100 pt-2 text-[11px] font-black text-stone-950">
+                                              <span>Total Adjusted Outflows</span>
+                                              <span className="font-mono text-[#801325]">Br {(report.totalCogs + report.taxes).toLocaleString()}</span>
+                                            </div>
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      <div className="bg-stone-50 p-3 rounded-xs flex justify-between items-center border border-stone-100">
+                                        <span className="text-[10px] font-black text-stone-700 uppercase tracking-wider font-bold">Net Cash Position (የተጣራ ጥሬ ገንዘብ ፍሰት)</span>
+                                        <span className="text-base font-mono font-black text-emerald-600">Br {(report.totalRevenue - (report.totalCogs + report.taxes)).toLocaleString()} ETB</span>
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
+                          </div>
+                        )}
+                      </div>
+
+                      {filteredOrders.length === 0 ? (
+                        <div className="p-8 text-center bg-stone-150 border border-stone-200/50 rounded-sm select-none">
+                          <ShoppingCart size={22} className="mx-auto text-stone-400 mb-2" />
+                          <p className="font-black text-stone-850 uppercase tracking-widest leading-none mb-1">No Orders/Vouchers match the selected filters</p>
+                          <p className="text-stone-500 text-[11px]">Try clearing search inputs or picking a broader preset date range like "All Time".</p>
+                        </div>
+                      ) : (
+                        <div className="space-y-4">
+                          {filteredOrders.map((ord, index) => (
+                            <div key={`${ord.id}-${index}`} className="bg-white border border-stone-200 rounded-xs p-4.5 space-y-3 shadow-xs">
+                              {/* Top coordination row */}
+                              <div className="flex flex-col sm:flex-row sm:items-baseline justify-between border-b border-stone-100 pb-2 gap-2 select-none">
+                                <div className="flex items-center space-x-2">
+                                  <span className="font-extrabold text-stone-900 font-mono tracking-wider text-[12.5px] uppercase">{ord.id}</span>
+                                  <span className="text-stone-300 text-xs">|</span>
+                                  <span className="text-[10px] text-stone-400 font-bold">{ord.date}</span>
+                                </div>
+
+                                <div className="flex items-center space-x-3.5">
+                                  {/* Status badge selectors mapping */}
+                                  <div className="flex items-center space-x-2">
+                                    <div>
+                                      <span className="text-[9px] text-stone-400 font-extrabold tracking-wider uppercase mr-1">STATUS:</span>
+                                      <select
+                                        value={ord.status}
+                                        onChange={(e) => handleUpdateOrderStatus(ord.id, e.target.value)}
+                                        className={`text-[9.5px] font-black uppercase px-2 py-0.5 rounded-sm border focus:outline-none cursor-pointer ${
+                                          ord.status === 'Delivered' ? 'bg-teal-100 text-teal-850 border-teal-200' :
+                                          ord.status === 'Shipped' ? 'bg-blue-100 text-blue-850 border-blue-200' :
+                                          ord.status === 'Approved' ? 'bg-emerald-100 text-emerald-850 border-emerald-200' :
+                                          ord.status === 'Processing' ? 'bg-purple-100 text-purple-850 border-purple-200' :
+                                          ord.status === 'Cancelled' ? 'bg-red-100 text-red-850 border-red-200' :
+                                          'bg-amber-100 text-amber-900 border-amber-250'
+                                        }`}
+                                      >
+                                        <option value="Pending">Pending</option>
+                                        <option value="Approved">Approved</option>
+                                        <option value="Processing">Processing</option>
+                                        <option value="Shipped">Shipped</option>
+                                        <option value="Delivered">Delivered</option>
+                                        <option value="Cancelled">Cancelled</option>
+                                      </select>
+                                    </div>
+
+                                    {ord.status === 'Pending' && (
+                                      <button
+                                        onClick={() => handleUpdateOrderStatus(ord.id, 'Approved')}
+                                        className="flex items-center space-x-1 px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white border border-emerald-700 rounded-sm text-[9px] font-black uppercase tracking-wider transition-all cursor-pointer shadow-3xs"
+                                        id={`approve-btn-${ord.id}`}
+                                      >
+                                        <span>✅ Approve</span>
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  <button
+                                    onClick={() => setPosGeneratedReceipt(ord)}
+                                    className="flex items-center space-x-1 px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 hover:border-emerald-300 text-emerald-800 rounded-sm text-[9px] font-black uppercase tracking-wider transition-all cursor-pointer shadow-3xs"
+                                    title="View/Print Voucher Receipt"
+                                  >
+                                    <Printer size={11} className="text-emerald-600" />
+                                    <span>🧾 View Receipt (የደረሰኝ እይታ)</span>
+                                  </button>
+
+                                  <button
+                                    onClick={() => setEditingOrder(ord)}
+                                    className="text-stone-500 hover:text-[#801325] hover:bg-stone-50 rounded-full p-1 border border-stone-200 hover:border-[#801325]/30 transition-all cursor-pointer"
+                                    title="Edit Sales Voucher"
+                                  >
+                                    <Edit2 size={12} />
+                                  </button>
+
+                                  <button
+                                    onClick={() => handleDeleteOrder(ord.id)}
+                                    className="text-red-500 hover:text-red-700 hover:bg-red-50 rounded-full p-1"
+                                    title="Remove Invoice record"
+                                  >
+                                    <Trash2 size={12} />
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* Order Details Column details */}
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4.5">
+                                {/* Client address and coordinates */}
+                                <div className="space-y-1">
+                                  <span className="text-[9.5px] text-stone-400 font-extrabold uppercase tracking-wide block">CUSTOMER CONTACTS</span>
+                                  <p className="font-black text-stone-900 leading-none">{ord.fullName}</p>
+                                  <p className="text-stone-500 text-[11px] font-medium leading-none mt-1">{ord.email}</p>
+                                  <p className="text-stone-800 text-[11px] font-bold font-mono tracking-wide leading-none mt-1">{ord.phone || "No phone logged"}</p>
+                                  {ord.approvedAt && (
+                                    <div className="mt-2.5 p-2 bg-emerald-50 border border-emerald-100 rounded-sm text-emerald-800 text-[10px] space-y-0.5">
+                                      <p className="font-black uppercase tracking-wider text-[9px] flex items-center gap-1">
+                                        <span>✅ APPROVED</span>
+                                      </p>
+                                      <p className="font-semibold text-stone-600 text-[9.5px]">On: {new Date(ord.approvedAt).toLocaleDateString()} {new Date(ord.approvedAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</p>
+                                      <p className="font-bold text-[9px] text-stone-500">By: {ord.approvedBy}</p>
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* Destination coordinates */}
+                                <div className="space-y-1">
+                                  <span className="text-[9.5px] text-stone-400 font-extrabold uppercase tracking-wide block">DELIVERY ADDRESS</span>
+                                  <p className="text-stone-700 leading-tight font-medium">{ord.address}</p>
+                                  <p className="text-stone-500 text-[10.5px] font-bold">{ord.city}, Ethiopia</p>
+                                </div>
+
+                                {/* settlement total */}
+                                <div className="space-y-1">
+                                  <span className="text-[9.5px] text-stone-400 font-extrabold uppercase tracking-wide block">GRAND TOTAL</span>
+                                  <span className="font-extrabold tracking-wider text-stone-900 text-sm block">Br {ord.totalAmount.toLocaleString('en-US')}</span>
+                                  <span className="text-[9px] font-black uppercase bg-stone-100 text-stone-800 px-2 py-0.5 rounded-sm tracking-widest inline-block mt-1 font-mono">{ord.paymentMethod}</span>
+                                </div>
+
+                                {/* Payment Receipt screen upload preview */}
+                                <div className="space-y-1">
+                                  <span className="text-[9.5px] text-stone-400 font-extrabold uppercase tracking-wide block">ክፍያ ደረሰኝ / TRANSFER RECEIPT</span>
+                                  {ord.receiptImage ? (
+                                    <div className="mt-1 select-none">
+                                      <a href={ord.receiptImage} target="_blank" rel="noopener noreferrer" className="inline-block relative group border border-stone-200 hover:border-stone-500 rounded-sm overflow-hidden p-0.5 bg-white cursor-zoom-in transition-all">
+                                        <img src={ord.receiptImage} alt="Receipt Screenshot" className="h-10 w-20 object-contain" />
+                                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[8px] font-bold uppercase tracking-wider">
+                                          VIEW IMAGE
+                                        </div>
+                                      </a>
+                                    </div>
+                                  ) : (
+                                    <span className="block text-[11px] text-stone-400 italic font-medium pt-1 select-none">No receipt uploaded</span>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* Products list detail */}
+                              <div className="bg-stone-50/70 p-3.5 border border-stone-150 rounded-sm">
+                                <span className="text-[9px] text-stone-400 font-extrabold block uppercase tracking-wide mb-1.5">ITEMS PURCHASED</span>
+                                <div className="space-y-1 text-[11.5px] text-stone-600 font-medium">
+                                  {ord.items.map((item, idx) => (
+                                    <div key={idx} className="flex justify-between items-baseline">
+                                      <span>{item.name} <span className="text-stone-400 text-[10px] font-extrabold ml-1">x{item.quantity}</span></span>
+                                      <span className="font-bold text-stone-800">Br {(item.price * item.quantity).toLocaleString('en-US')}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               )}
@@ -3891,6 +5647,767 @@ export default function AdminPanelModal({
                       ))}
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* ------ VIEW: POINT OF SALE (POS) SYSTEM ------ */}
+              {activeTab === 'pos' && (
+                <div id="admin-pos-view" className="text-left font-sans text-xs space-y-6 animate-fade-in">
+                  
+                  {/* MAIN POS GRID */}
+                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+                    
+                    {/* LEFT COLUMN: PRODUCT SEARCH, SELECTION & BARCODE (7 COLS) */}
+                    <div className="xl:col-span-7 space-y-6">
+                      
+                      {/* BARCODE SCANNER BOX */}
+                      <div className="bg-[#fff0f3] border border-[#ffccd5] p-4 rounded-sm shadow-xs">
+                        <div className="flex items-center space-x-2 text-[#801325] font-black uppercase text-[11px] mb-2 tracking-wider">
+                          <Activity size={15} className="animate-pulse text-[#C8A46B]" />
+                          <span>Barcode Scanner (የባርኮድ አንባቢ)</span>
+                        </div>
+                        <p className="text-stone-500 text-[10px] mb-3">
+                          Position your hand scanner and pull the trigger, or type the product's barcode/ID (e.g. <strong>hwl-abcde</strong> or short ID <strong>abcde</strong>) and press Enter to instantly add 1 unit.
+                        </p>
+                        
+                        <form onSubmit={handleBarcodeSubmit} className="flex gap-2">
+                          <div className="relative flex-1">
+                            <span className="absolute left-3 top-2.5 text-stone-400">
+                              <Activity size={14} />
+                            </span>
+                            <input
+                              type="text"
+                              value={posBarcodeQuery}
+                              onChange={(e) => setPosBarcodeQuery(e.target.value)}
+                              placeholder="Type or Scan barcode here (e.g. last 5 digits of ID) then hit Enter..."
+                              className="w-full bg-white border border-stone-200 rounded-xs py-2 pl-9 pr-3 text-xs focus:ring-1 focus:ring-[#801325] focus:outline-none"
+                            />
+                          </div>
+                          <button
+                            type="submit"
+                            className="bg-[#801325] hover:bg-[#a11b32] text-white font-bold uppercase text-[10px] px-4 py-2 rounded-xs tracking-wider transition-colors cursor-pointer"
+                          >
+                            Scan/Search
+                          </button>
+                        </form>
+                      </div>
+
+                      {/* PRODUCT TEXT SEARCH */}
+                      <div className="bg-white border border-stone-100 p-5 rounded-sm shadow-xs space-y-4">
+                        <div className="flex justify-between items-center border-b border-stone-100 pb-3">
+                          <h4 className="font-extrabold text-stone-800 text-xs uppercase tracking-wide">
+                            Product Catalog (የልብስ ምርጫዎች)
+                          </h4>
+                          <span className="text-[9px] text-stone-400 font-bold">
+                            Click product card to configure and add
+                          </span>
+                        </div>
+
+                        {/* Search field */}
+                        <div className="relative">
+                          <span className="absolute left-3 top-2.5 text-stone-400">
+                            <Search size={14} />
+                          </span>
+                          <input
+                            type="text"
+                            value={posSearchQuery}
+                            onChange={(e) => setPosSearchQuery(e.target.value)}
+                            placeholder="Filter boutique products by name, category, barcode..."
+                            className="w-full bg-stone-50 border border-stone-200 rounded-xs py-2 pl-9 pr-3 text-xs focus:ring-1 focus:ring-[#801325] focus:outline-none"
+                          />
+                        </div>
+
+                        {/* Search Results Grid */}
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-[320px] overflow-y-auto pr-1">
+                          {products
+                            .filter(p => 
+                              p.name.toLowerCase().includes(posSearchQuery.toLowerCase()) ||
+                              p.category.toLowerCase().includes(posSearchQuery.toLowerCase()) ||
+                              p.id.toLowerCase().includes(posSearchQuery.toLowerCase())
+                            )
+                            .map(prod => {
+                              const shortBarcode = `HWL-${prod.id.slice(-5).toUpperCase()}`;
+                              const stockQty = prod.quantity !== undefined ? prod.quantity : 10;
+                              const isSelected = posSelectedProduct?.id === prod.id;
+                              
+                              return (
+                                <div
+                                  key={prod.id}
+                                  onClick={() => {
+                                    setPosSelectedProduct(prod);
+                                    setPosSelectedColor(prod.colors && prod.colors.length > 0 ? prod.colors[0] : "Standard");
+                                    setPosSelectedSize(prod.sizes && prod.sizes.length > 0 ? prod.sizes[0] : "Standard");
+                                    setPosQuantity(1);
+                                    setPosCustomPrice(prod.price);
+                                  }}
+                                  className={`border p-2 rounded-xs cursor-pointer transition-all hover:border-[#801325] flex flex-col text-left justify-between ${
+                                    isSelected 
+                                      ? 'border-2 border-[#801325] bg-red-50/20' 
+                                      : 'border-stone-100 bg-white'
+                                  }`}
+                                >
+                                  <div>
+                                    <div className="relative w-full aspect-square bg-stone-50 rounded-xs overflow-hidden mb-1.5">
+                                      <img
+                                        src={prod.imageUrl}
+                                        alt={prod.name}
+                                        className="w-full h-full object-cover"
+                                        referrerPolicy="no-referrer"
+                                      />
+                                      {stockQty <= 2 && (
+                                        <span className="absolute top-1 right-1 bg-amber-500 text-white text-[8px] font-black uppercase px-1 rounded-xs">
+                                          Low
+                                        </span>
+                                      )}
+                                    </div>
+                                    <h5 className="font-bold text-[10px] text-stone-800 line-clamp-1">{prod.name}</h5>
+                                    <span className="text-[8px] text-stone-400 font-bold uppercase tracking-wider block">{prod.category}</span>
+                                    <span className="text-[8px] text-[#801325] font-mono font-bold uppercase tracking-widest mt-0.5 block">{shortBarcode}</span>
+                                  </div>
+                                  
+                                  <div className="mt-2 pt-1 border-t border-stone-50 flex justify-between items-baseline">
+                                    <span className="text-[10px] font-black text-stone-900">{prod.price.toLocaleString()} ETB</span>
+                                    <span className="text-[8px] text-stone-500 font-bold">Qty: {stockQty}</span>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                        </div>
+                      </div>
+
+                      {/* SELECTED PRODUCT CONFIGURATOR */}
+                      {posSelectedProduct && (
+                        <div className="bg-white border border-[#ffe1e6] p-5 rounded-sm shadow-xs space-y-4 animate-fade-in text-left">
+                          <div className="border-b border-stone-100 pb-3 flex justify-between items-center">
+                            <div>
+                              <h4 className="font-extrabold text-[#801325] text-xs uppercase tracking-wide">
+                                Configure Selected Item (የመረጡት ዕቃ ዝርዝር)
+                              </h4>
+                              <p className="text-[9px] font-bold text-stone-400 uppercase tracking-wider">
+                                {posSelectedProduct.name} — {posSelectedProduct.price.toLocaleString()} ETB
+                              </p>
+                            </div>
+                            <button
+                              onClick={() => setPosSelectedProduct(null)}
+                              className="text-stone-400 hover:text-stone-600 text-xs cursor-pointer font-bold"
+                            >
+                              ✕ Clear Selection
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                            {/* Color Selector */}
+                            <div className="space-y-1.5">
+                              <label className="text-[9px] font-bold text-stone-500 uppercase tracking-wider block">
+                                Choose Color (ቀለም)
+                              </label>
+                              <div className="flex flex-wrap gap-1.5">
+                                {posSelectedProduct.colors && posSelectedProduct.colors.length > 0 ? (
+                                  posSelectedProduct.colors.map(col => (
+                                    <button
+                                      key={col}
+                                      type="button"
+                                      onClick={() => setPosSelectedColor(col)}
+                                      className={`px-2 py-1 text-[9px] font-bold uppercase rounded-xs transition-all cursor-pointer border ${
+                                        posSelectedColor === col
+                                          ? 'bg-[#801325] text-white border-[#801325] shadow-xs'
+                                          : 'bg-stone-50 text-stone-600 border-stone-200 hover:bg-stone-100'
+                                      }`}
+                                    >
+                                      {col}
+                                    </button>
+                                  ))
+                                ) : (
+                                  <input
+                                    type="text"
+                                    value={posSelectedColor}
+                                    onChange={(e) => setPosSelectedColor(e.target.value)}
+                                    placeholder="Enter color manually"
+                                    className="w-full bg-stone-50 border border-stone-200 rounded-xs px-2 py-1 text-xs"
+                                  />
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Size Selector */}
+                            <div className="space-y-1.5">
+                              <label className="text-[9px] font-bold text-stone-500 uppercase tracking-wider block">
+                                Choose Size (መጠን)
+                              </label>
+                              <div className="flex flex-wrap gap-1.5">
+                                {posSelectedProduct.sizes && posSelectedProduct.sizes.length > 0 ? (
+                                  posSelectedProduct.sizes.map(sz => (
+                                    <button
+                                      key={sz}
+                                      type="button"
+                                      onClick={() => setPosSelectedSize(sz)}
+                                      className={`px-2.5 py-1 text-[9px] font-bold uppercase rounded-xs transition-all cursor-pointer border ${
+                                        posSelectedSize === sz
+                                          ? 'bg-[#C8A46B] text-white border-[#C8A46B] shadow-xs'
+                                          : 'bg-stone-50 text-stone-600 border-stone-200 hover:bg-stone-100'
+                                      }`}
+                                    >
+                                      {sz}
+                                    </button>
+                                  ))
+                                ) : (
+                                  <input
+                                    type="text"
+                                    value={posSelectedSize}
+                                    onChange={(e) => setPosSelectedSize(e.target.value)}
+                                    placeholder="Enter size manually"
+                                    className="w-full bg-stone-50 border border-stone-200 rounded-xs px-2 py-1 text-xs"
+                                  />
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Custom Unit Price Input */}
+                            <div className="space-y-1.5">
+                              <label className="text-[9px] font-bold text-stone-500 uppercase tracking-wider block">
+                                Unit Price (ዋጋ ማስተካከያ)
+                              </label>
+                              <div className="relative">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={posCustomPrice}
+                                  onChange={(e) => setPosCustomPrice(Math.max(0, Number(e.target.value)))}
+                                  className="w-full h-7 bg-stone-50 border border-stone-250 rounded-xs px-2 py-1 text-xs font-mono font-black text-stone-850 focus:ring-1 focus:ring-[#801325] focus:outline-none"
+                                />
+                                <span className="absolute right-2 top-1.5 text-[8px] text-stone-400 font-bold">ETB</span>
+                              </div>
+                            </div>
+
+                            {/* Quantity Selector */}
+                            <div className="space-y-1.5">
+                              <label className="text-[9px] font-bold text-stone-500 uppercase tracking-wider block">
+                                Quantity (ብዛት)
+                              </label>
+                              <div className="flex items-center space-x-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setPosQuantity(q => Math.max(1, q - 1))}
+                                  className="w-7 h-7 bg-stone-100 text-stone-600 hover:bg-stone-200 text-xs font-bold rounded-xs flex items-center justify-center cursor-pointer border border-stone-200"
+                                >
+                                  -
+                                </button>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  value={posQuantity}
+                                  onChange={(e) => setPosQuantity(Math.max(1, Number(e.target.value)))}
+                                  className="w-12 h-7 text-center bg-stone-50 border border-stone-200 rounded-xs text-xs font-bold"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setPosQuantity(q => q + 1)}
+                                  className="w-7 h-7 bg-stone-100 text-stone-600 hover:bg-stone-200 text-xs font-bold rounded-xs flex items-center justify-center cursor-pointer border border-stone-200"
+                                >
+                                  +
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="pt-2">
+                            <button
+                              type="button"
+                              onClick={handleAddSelectedToCart}
+                              className="w-full bg-[#801325] hover:bg-[#961c31] text-white py-2.5 text-[10px] font-black uppercase tracking-widest rounded-xs transition-all shadow-sm cursor-pointer flex items-center justify-center space-x-2"
+                            >
+                              <Plus size={14} />
+                              <span>Add to Sales Basket (ሽያጭ ቅርጫት ላይ ጨምር)</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* RIGHT COLUMN: SALES BASKET, CUSTOMER, BILLING & SAVE (5 COLS) */}
+                    <div className="xl:col-span-5 bg-white border border-stone-200 rounded-sm p-5 space-y-6 shadow-xs text-left">
+                      <div className="border-b border-stone-100 pb-3">
+                        <h4 className="font-extrabold text-[#801325] text-xs uppercase tracking-wide flex items-center justify-between">
+                          <span>Sales Basket (የሽያጭ ቅርጫት)</span>
+                          <span className="bg-[#F7D9E3] text-[#801325] px-2 py-0.5 text-[9px] font-black rounded-full">
+                            {posCart.reduce((sum, item) => sum + item.quantity, 0)} Items
+                          </span>
+                        </h4>
+                      </div>
+
+                      {/* Items List */}
+                      {posCart.length === 0 ? (
+                        <div className="py-12 text-center text-stone-400 space-y-2">
+                          <ShoppingCart className="mx-auto text-stone-200" size={32} />
+                          <p className="text-[10px] uppercase font-bold tracking-wider text-stone-400">Basket is empty</p>
+                          <p className="text-[9px] text-stone-400">Select products from the catalog or scan barcodes to begin.</p>
+                        </div>
+                      ) : (
+                        <div className="space-y-3 max-h-[220px] overflow-y-auto pr-1">
+                          {posCart.map((item, index) => (
+                            <div key={`${item.product.id}-${item.color}-${item.size}-${index}`} className="flex items-center justify-between p-2.5 bg-stone-50 hover:bg-[#fff7f8] rounded-xs border border-stone-100 transition-colors">
+                              <div className="flex items-center space-x-2.5 min-w-0">
+                                <img
+                                  src={item.product.imageUrl}
+                                  alt={item.product.name}
+                                  className="w-8 h-8 rounded-xs object-cover bg-stone-100 shrink-0 border border-stone-200"
+                                  referrerPolicy="no-referrer"
+                                />
+                                <div className="min-w-0">
+                                  <h5 className="font-bold text-[10px] text-stone-800 truncate">{item.product.name}</h5>
+                                  <div className="flex items-center space-x-1.5 mt-0.5">
+                                    <span className="bg-[#F7D9E3] text-[#801325] px-1 py-0.2 text-[7px] font-bold rounded-xs uppercase">
+                                      {item.color}
+                                    </span>
+                                    <span className="bg-stone-200 text-stone-700 px-1 py-0.2 text-[7px] font-bold rounded-xs uppercase">
+                                      {item.size}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center space-x-3 text-right">
+                                <div className="text-right flex flex-col items-end">
+                                  <div className="flex items-center space-x-1 mb-1">
+                                    <span className="text-[8px] text-stone-400 font-bold uppercase">ዋጋ (Price):</span>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      value={item.customPrice ?? item.product.price}
+                                      onChange={(e) => {
+                                        const val = Math.max(0, Number(e.target.value));
+                                        const updatedCart = [...posCart];
+                                        updatedCart[index] = { ...item, customPrice: val };
+                                        setPosCart(updatedCart);
+                                      }}
+                                      className="w-16 h-5 text-right bg-white border border-stone-200 rounded-xs px-1 text-[9px] font-mono font-bold focus:ring-1 focus:ring-[#801325] focus:outline-none"
+                                    />
+                                  </div>
+                                  <span className="text-[8px] text-stone-400 block">{item.quantity} x {(item.customPrice ?? item.product.price).toLocaleString()} ETB</span>
+                                  <span className="font-black text-[10px] text-stone-800 block">{((item.customPrice ?? item.product.price) * item.quantity).toLocaleString()} ETB</span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const newCart = [...posCart];
+                                    newCart.splice(index, 1);
+                                    setPosCart(newCart);
+                                    triggerToast("🗑️ Item removed from sales basket.");
+                                  }}
+                                  className="p-1 text-stone-400 hover:text-red-600 rounded-full transition-colors cursor-pointer"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* CLIENT METADATA */}
+                      <div className="border-t border-stone-100 pt-4 space-y-3">
+                        <div className="flex justify-between items-center">
+                          <h5 className="text-[9px] font-black text-stone-500 uppercase tracking-wider">
+                            Customer Profile (የደንበኛ መረጃ)
+                          </h5>
+                          <button
+                            onClick={() => setShowPosCustomerDropdown(!showPosCustomerDropdown)}
+                            className="text-[#ff4970] hover:text-[#d83556] hover:underline font-extrabold text-[8.5px] uppercase tracking-wider flex items-center gap-1 cursor-pointer select-none"
+                            type="button"
+                          >
+                            <span>🔍 {showPosCustomerDropdown ? "Hide List (ዝጋ)" : "Select Customer (ከደንበኞች ምረጥ)"}</span>
+                          </button>
+                        </div>
+
+                        {showPosCustomerDropdown && (
+                          <div className="bg-stone-50 p-2 border border-stone-200 rounded-sm space-y-2 max-h-[220px] overflow-y-auto animate-fadeIn">
+                            <input
+                              type="text"
+                              placeholder="Filter registered customers by name or phone..."
+                              value={posCustomerSearch}
+                              onChange={(e) => setPosCustomerSearch(e.target.value)}
+                              className="w-full bg-white border border-stone-200 rounded-xs px-2.5 py-1.5 text-[11px] focus:ring-1 focus:ring-[#801325] focus:outline-none placeholder-stone-400 font-medium"
+                            />
+                            <div className="space-y-1">
+                              {subscribers
+                                .filter(sub => {
+                                  if (!posCustomerSearch.trim()) return true;
+                                  const q = posCustomerSearch.toLowerCase();
+                                  return (
+                                    (sub.fullName || '').toLowerCase().includes(q) ||
+                                    (sub.phone || '').toLowerCase().includes(q) ||
+                                    (sub.email || '').toLowerCase().includes(q)
+                                  );
+                                })
+                                .map((sub, sidx) => (
+                                  <button
+                                    key={`${sub.email}-${sidx}`}
+                                    onClick={() => {
+                                      setPosClientName(sub.fullName || "");
+                                      setPosClientPhone(sub.phone || "");
+                                      setShowPosCustomerDropdown(false);
+                                      setPosCustomerSearch("");
+                                      triggerToast(`Selected: ${sub.fullName || 'Customer'}`);
+                                    }}
+                                    className="w-full text-left bg-white hover:bg-[#ff4970]/5 p-2 border border-stone-100 rounded-xs flex justify-between items-center text-[11px] cursor-pointer transition-all"
+                                    type="button"
+                                  >
+                                    <div className="flex flex-col">
+                                      <span className="font-extrabold text-stone-800">{sub.fullName || "Anonymous"}</span>
+                                      {sub.phone && <span className="text-stone-500 font-mono text-[9px]">{sub.phone}</span>}
+                                    </div>
+                                    <span className="text-[9px] font-black text-[#ff4970] uppercase bg-[#ff4970]/5 px-2 py-0.5 border border-[#ff4970]/10 rounded-sm">Select</span>
+                                  </button>
+                                ))}
+                              {subscribers.length === 0 && (
+                                <p className="text-stone-400 text-[10px] text-center italic py-2">No customers registered yet.</p>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <div className="space-y-1">
+                            <label className="text-[8px] text-stone-400 font-bold uppercase tracking-wider">Customer Name</label>
+                            <input
+                              type="text"
+                              value={posClientName}
+                              onChange={(e) => setPosClientName(e.target.value)}
+                              placeholder="Walk-in Customer"
+                              className="w-full bg-stone-50 border border-stone-200 rounded-xs px-2.5 py-1.5 text-xs focus:ring-1 focus:ring-[#801325] focus:outline-none"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-[8px] text-stone-400 font-bold uppercase tracking-wider">Customer Phone</label>
+                            <input
+                              type="text"
+                              value={posClientPhone}
+                              onChange={(e) => setPosClientPhone(e.target.value)}
+                              placeholder="+251-9..."
+                              className="w-full bg-stone-50 border border-stone-200 rounded-xs px-2.5 py-1.5 text-xs focus:ring-1 focus:ring-[#801325] focus:outline-none"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* PAYMENT METADATA */}
+                      <div className="border-t border-stone-100 pt-4 space-y-3">
+                        <h5 className="text-[9px] font-black text-stone-500 uppercase tracking-wider">
+                          Billing &amp; Payments (የክፍያ ሁኔታ)
+                        </h5>
+                        
+                        <div className="grid grid-cols-2 gap-3">
+                          {/* Payment Method */}
+                          <div className="space-y-1">
+                            <label className="text-[8px] text-stone-400 font-bold uppercase tracking-wider">Payment Mode</label>
+                            <select
+                              value={posPaymentMethod}
+                              onChange={(e) => {
+                                setPosPaymentMethod(e.target.value);
+                                if (e.target.value === 'Cash') {
+                                  setPosReceiptImage("");
+                                }
+                              }}
+                              className="w-full bg-stone-50 border border-stone-200 rounded-xs px-2 py-1.5 text-xs focus:ring-1 focus:ring-[#801325] focus:outline-none"
+                            >
+                              <option value="Cash">Cash (ጥሬ ገንዘብ)</option>
+                              <option value="CBE Bank Transfer">CBE Bank Transfer</option>
+                              <option value="Telebirr Mobile Pay">Telebirr Mobile Pay</option>
+                              <option value="Other Bank Transfer">Other Bank Transfer</option>
+                            </select>
+                          </div>
+
+                          {/* Discount input */}
+                          <div className="space-y-1">
+                            <label className="text-[8px] text-stone-400 font-bold uppercase tracking-wider">Manual Discount (ETB)</label>
+                            <input
+                              type="number"
+                              min="0"
+                              value={posVoucherDiscount}
+                              onChange={(e) => setPosVoucherDiscount(Math.max(0, Number(e.target.value)))}
+                              placeholder="0"
+                              className="w-full bg-stone-50 border border-stone-200 rounded-xs px-2.5 py-1.5 text-xs focus:ring-1 focus:ring-[#801325] focus:outline-none"
+                            />
+                          </div>
+                        </div>
+
+                        {posPaymentMethod !== 'Cash' && (
+                          <div className="space-y-1.5 bg-stone-50 border border-dashed border-stone-200 rounded-sm p-2.5 animate-fade-in">
+                            <span className="text-[8.5px] text-stone-400 font-extrabold uppercase tracking-wider block">
+                              Receipt Photo / Screenshot (የደረሰኝ ፎቶ)
+                            </span>
+                            <div className="flex items-center space-x-3">
+                              {posReceiptImage ? (
+                                <div className="relative group border border-stone-200 rounded-sm overflow-hidden bg-white p-0.5">
+                                  <img src={posReceiptImage} alt="Receipt Preview" className="h-11 w-20 object-contain" />
+                                  <button
+                                    type="button"
+                                    onClick={() => setPosReceiptImage("")}
+                                    className="absolute inset-0 bg-red-600/80 text-white text-[8px] font-black uppercase opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity cursor-pointer"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              ) : (
+                                <label className="flex-1 border border-dashed border-stone-300 hover:border-[#801325] bg-white hover:bg-[#fff5f6] text-stone-600 hover:text-[#801325] py-2 px-3 rounded-sm flex items-center justify-center space-x-2 cursor-pointer transition-all select-none text-center h-11">
+                                  {posIsUploadingReceipt ? (
+                                    <span className="text-[9px] font-bold animate-pulse text-stone-400 uppercase">⏳ Uploading...</span>
+                                  ) : (
+                                    <>
+                                      <Upload size={13} className="shrink-0" />
+                                      <span className="text-[9.5px] font-black uppercase tracking-wider">ፎቶ አስገባ (Upload Photo)</span>
+                                    </>
+                                  )}
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    disabled={posIsUploadingReceipt}
+                                    onChange={(e) => {
+                                      const file = e.target.files?.[0];
+                                      if (file) {
+                                        setPosIsUploadingReceipt(true);
+                                        triggerToast("⏳ Uploading receipt photo to Cloudinary...");
+                                        uploadImageToCloudinary(file)
+                                          .then((url) => {
+                                            setPosReceiptImage(url);
+                                            triggerToast("📸 POS sale receipt photo uploaded successfully!");
+                                          })
+                                          .catch((err) => {
+                                            console.error(err);
+                                            triggerToast("❌ Failed to upload receipt image.");
+                                          })
+                                          .finally(() => {
+                                            setPosIsUploadingReceipt(false);
+                                          });
+                                      }
+                                    }}
+                                  />
+                                </label>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Calculations Breakdown */}
+                        <div className="bg-stone-50 p-3 rounded-xs border border-stone-100 space-y-1.5 text-left text-[10px]">
+                          <div className="flex justify-between text-stone-500">
+                            <span>Subtotal:</span>
+                            <span className="font-mono">{posCart.reduce((sum, item) => sum + (item.product.price * item.quantity), 0).toLocaleString()} ETB</span>
+                          </div>
+                          <div className="flex justify-between text-stone-500">
+                            <span>Discount Applied:</span>
+                            <span className="font-mono text-red-600">-{posVoucherDiscount.toLocaleString()} ETB</span>
+                          </div>
+                          <div className="flex justify-between text-stone-500">
+                            <span>Boutique Tax (0%):</span>
+                            <span className="font-mono">0 ETB</span>
+                          </div>
+                          <div className="flex justify-between text-[#801325] font-black text-xs pt-1.5 border-t border-dashed border-stone-200">
+                            <span>Total Due (የክፍያ ድምር):</span>
+                            <span className="font-mono">
+                              {Math.max(0, posCart.reduce((sum, item) => sum + (item.product.price * item.quantity), 0) - posVoucherDiscount).toLocaleString()} ETB
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* SAVE & PRINT ACTIONS */}
+                      <div className="flex gap-2 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (confirm("Clear entire basket items?")) {
+                              setPosCart([]);
+                              setPosReceiptImage("");
+                              triggerToast("🧹 Cleared sales basket.");
+                            }
+                          }}
+                          className="flex-1 bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold uppercase text-[9px] py-3 rounded-xs tracking-wider cursor-pointer border border-stone-200 text-center transition-colors"
+                        >
+                          Clear Basket
+                        </button>
+                        
+                        <button
+                          type="button"
+                          disabled={posIsSaving}
+                          onClick={handleSavePOSSale}
+                          className="flex-[2] bg-[#801325] hover:bg-[#9c1e34] disabled:bg-stone-300 text-white font-black uppercase text-[10px] py-3 rounded-xs tracking-widest cursor-pointer shadow-sm text-center transition-all flex items-center justify-center space-x-2"
+                        >
+                          {posIsSaving ? (
+                            <span>Saving Sale...</span>
+                          ) : (
+                            <>
+                              <Printer size={13} />
+                              <span>Save &amp; Generate Receipt</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* PRINT-READY INVOICE / RECEIPTS DISPLAY MODAL */}
+                  {posGeneratedReceipt && (
+                    <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center z-[110] p-4 animate-fade-in">
+                      <div className="bg-white border border-stone-200 max-w-sm w-full p-6 rounded-md shadow-2xl relative text-left">
+                        <button
+                          onClick={() => setPosGeneratedReceipt(null)}
+                          className="absolute top-4 right-4 text-stone-400 hover:text-stone-600 cursor-pointer font-bold"
+                        >
+                          ✕
+                        </button>
+
+                        {/* Printable Area Starts */}
+                        <div id="pos-printable-receipt" className="font-mono text-[10px] text-stone-800 space-y-4 p-2 bg-stone-50/50 border border-stone-100">
+                          {/* Receipt Header */}
+                          <div className="text-center space-y-1.5 border-b border-stone-200 pb-3">
+                            <h2 className="text-[#801325] text-sm font-black tracking-widest uppercase">
+                              HAWLET COLLECTION
+                            </h2>
+                            <p className="text-[8px] text-stone-500 font-bold uppercase tracking-wider">
+                              Premium Abayas &amp; Modest Couture
+                            </p>
+                            <p className="text-[8px] text-stone-500 font-medium">
+                              Bole Road, Addis Ababa, Ethiopia
+                            </p>
+                            <p className="text-[8px] text-stone-500 font-medium">
+                              Phone: +251-912-345-678
+                            </p>
+                          </div>
+
+                          {/* Invoice Meta */}
+                          <div className="space-y-1 text-xs border-b border-stone-200 pb-2 text-stone-600">
+                            <div className="flex justify-between">
+                              <span className="font-bold">INVOICE NO:</span>
+                              <span className="font-bold text-stone-900">#{posGeneratedReceipt.id}</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span>DATE/TIME:</span>
+                              <span>{new Date(posGeneratedReceipt.date).toLocaleString()}</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span>CUSTOMER:</span>
+                              <span className="font-bold">{posGeneratedReceipt.fullName}</span>
+                            </div>
+                            {posGeneratedReceipt.phone && posGeneratedReceipt.phone !== "N/A" && (
+                              <div className="flex justify-between">
+                                <span>PHONE:</span>
+                                <span>{posGeneratedReceipt.phone}</span>
+                              </div>
+                            )}
+                            <div className="flex justify-between">
+                              <span>PAYMENT MODE:</span>
+                              <span className="font-bold text-[#801325]">{posGeneratedReceipt.paymentMethod}</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span>CHANNEL:</span>
+                              <span className="font-bold uppercase tracking-wider text-[8px] text-stone-500">{posGeneratedReceipt.source || "Web Storefront"}</span>
+                            </div>
+                          </div>
+
+                          {/* Itemized list */}
+                          <div className="space-y-2 border-b border-stone-200 pb-3">
+                            <div className="flex justify-between font-bold border-b border-stone-100 pb-1 text-stone-700">
+                              <span className="w-1/2">Item Description</span>
+                              <span className="w-1/6 text-center">Qty</span>
+                              <span className="w-1/3 text-right">Price (ETB)</span>
+                            </div>
+                            
+                            {posGeneratedReceipt.items.map((it: any, index: number) => (
+                              <div key={index} className="flex justify-between text-stone-600 leading-tight">
+                                <span className="w-1/2 truncate flex flex-col">
+                                  <span>{it.name}</span>
+                                  {(it.color || it.size) ? (
+                                    <span className="text-[8px] text-stone-400 uppercase">({[it.color, it.size].filter(Boolean).join(' / ')})</span>
+                                  ) : null}
+                                </span>
+                                <span className="w-1/6 text-center">{it.quantity}</span>
+                                <span className="w-1/3 text-right font-bold">{(it.price * it.quantity).toLocaleString()}</span>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Total amounts */}
+                          <div className="space-y-1.5 text-right font-medium">
+                            <div className="flex justify-between">
+                              <span className="text-stone-500">Subtotal:</span>
+                              <span>{(posGeneratedReceipt.totalAmount + (posGeneratedReceipt.discountAmount || 0)).toLocaleString()} ETB</span>
+                            </div>
+                            {posGeneratedReceipt.discountAmount > 0 && (
+                              <div className="flex justify-between text-red-600">
+                                <span>Discount:</span>
+                                <span>-{posGeneratedReceipt.discountAmount.toLocaleString()} ETB</span>
+                              </div>
+                            )}
+                            <div className="flex justify-between">
+                              <span className="text-stone-500">VAT (15%):</span>
+                              <span>0.00 ETB</span>
+                            </div>
+                            <div className="flex justify-between text-sm font-black text-stone-900 border-t border-dashed border-stone-300 pt-1.5">
+                              <span>Total Paid (ብር):</span>
+                              <span className="text-[#801325]">{posGeneratedReceipt.totalAmount.toLocaleString()} ETB</span>
+                            </div>
+                          </div>
+
+                          {posGeneratedReceipt.receiptImage && (
+                            <div className="text-center pt-2.5 border-t border-dashed border-stone-200">
+                              <span className="text-[7.5px] text-stone-400 font-extrabold uppercase tracking-wide block mb-1">Attached Receipt Screenshot (የደረሰኝ ፎቶ)</span>
+                              <div className="inline-block relative border border-stone-150 rounded-sm overflow-hidden p-0.5 bg-white select-none">
+                                <img src={posGeneratedReceipt.receiptImage} alt="Receipt Screenshot" className="h-10 w-20 object-contain mx-auto" />
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Invoice Footer */}
+                          <div className="text-center space-y-2 pt-3 border-t border-stone-200">
+                            <div className="bg-[#fff0f3] py-1 text-[#801325] font-bold text-[8px] tracking-wider uppercase rounded-sm">
+                              Sales Voucher Approved (የሽያጭ ማረጋገጫ)
+                            </div>
+                            <p className="text-[8px] text-stone-400">
+                              Thank you for shopping modesty couture at Hawlet Collection!
+                            </p>
+                            <p className="text-[7px] text-stone-400">
+                              Generated securely on our Cloud Node Pos System.
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Receipt Buttons */}
+                        <div className="flex gap-2 mt-5">
+                          <button
+                            onClick={() => {
+                              // Perform standard window print with styling
+                              const printContent = document.getElementById("pos-printable-receipt");
+                              if (printContent) {
+                                const originalContent = document.body.innerHTML;
+                                document.body.innerHTML = `
+                                  <div style="font-family: monospace; max-width: 320px; margin: 20px auto; padding: 20px; border: 1px solid #ccc; line-height: 1.5;">
+                                    ${printContent.innerHTML}
+                                  </div>
+                                `;
+                                window.print();
+                                document.body.innerHTML = originalContent;
+                                window.location.reload(); // Reload to recover states safely after printing
+                              }
+                            }}
+                            className="flex-1 bg-[#801325] hover:bg-[#9e1c32] text-white font-bold uppercase text-[10px] py-2.5 rounded-xs text-center tracking-wider cursor-pointer transition-colors flex items-center justify-center space-x-1"
+                          >
+                            <Printer size={13} />
+                            <span>Print Voucher</span>
+                          </button>
+                          
+                          <button
+                            onClick={() => setPosGeneratedReceipt(null)}
+                            className="flex-1 bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold uppercase text-[10px] py-2.5 rounded-xs text-center tracking-wider cursor-pointer transition-colors"
+                          >
+                            Close Receipt
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                 </div>
               )}
 
@@ -5041,37 +7558,61 @@ export default function AdminPanelModal({
                       <div>
                         <span className="text-[10px] font-black text-[#ff4970] uppercase tracking-wider block mb-1">AUDIENCE INSIGHTS</span>
                         <h4 className="text-xl font-black text-stone-900 uppercase tracking-tight">Active Mailing List</h4>
-                        <p className="text-stone-500 text-[11px] mt-1">These customers receive private notifications and newsletter campaigns.</p>
+                        <p className="text-stone-500 text-[11px] mt-1">These customers receive private notifications, newsletter campaigns, and order updates.</p>
                       </div>
                       <div className="flex items-baseline gap-2 mt-4">
                         <span className="text-4xl font-black text-[#ff4970] font-sans">{subscribers.length}</span>
-                        <span className="text-stone-400 text-[10px] font-bold uppercase tracking-widest">Registered Emails</span>
+                        <span className="text-stone-400 text-[10px] font-bold uppercase tracking-widest">Total Registered Contacts</span>
                       </div>
                     </div>
 
                     {/* Manual Register Form */}
                     <div className="bg-white border border-stone-200 p-5 rounded-md shadow-xs">
-                      <span className="text-[10px] font-black text-[#ff4970] uppercase tracking-wider block mb-1">MANUAL REGISTER</span>
-                      <h4 className="text-sm font-extrabold text-stone-900 uppercase tracking-wider mb-2">Subscribe customer email</h4>
-                      <p className="text-stone-500 text-[11px] mb-4">Manually subscribe a customer to the couture news family list.</p>
+                      <span className="text-[10px] font-black text-[#ff4970] uppercase tracking-wider block mb-1">MANUAL REGISTER (ደንበኛ መመዝገቢያ)</span>
+                      <h4 className="text-sm font-extrabold text-stone-900 uppercase tracking-wider mb-2">Subscribe Customer Profile</h4>
+                      <p className="text-stone-500 text-[11px] mb-4">Add customer contact details (Email and Phone) to the database manual list.</p>
 
-                      <form onSubmit={handleAddSubscriberManually} className="flex gap-2">
-                        <div className="relative flex-1">
-                          <Mail size={13} className="text-[#ff4970] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <form onSubmit={handleAddSubscriberManually} className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="relative">
+                            <Mail size={13} className="text-[#ff4970] absolute left-3 top-1/2 -translate-y-1/2" />
+                            <input
+                              type="email"
+                              value={newSubEmail}
+                              onChange={(e) => setNewSubEmail(e.target.value)}
+                              placeholder="Email (ኢሜል)"
+                              className="w-full text-xs font-semibold pl-9 pr-3 py-2.5 bg-stone-50 text-stone-900 border border-stone-200 hover:border-[#ff4970] focus:border-[#ff4970] rounded-sm focus:outline-none"
+                            />
+                          </div>
+
+                          <div className="relative">
+                            <Phone size={13} className="text-[#ff4970] absolute left-3 top-1/2 -translate-y-1/2" />
+                            <input
+                              type="tel"
+                              value={newSubPhone}
+                              onChange={(e) => setNewSubPhone(e.target.value)}
+                              placeholder="Phone (ስልክ ቁጥር)"
+                              className="w-full text-xs font-semibold pl-9 pr-3 py-2.5 bg-stone-50 text-stone-900 border border-stone-200 hover:border-[#ff4970] focus:border-[#ff4970] rounded-sm focus:outline-none"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="relative">
+                          <User size={13} className="text-[#ff4970] absolute left-3 top-1/2 -translate-y-1/2" />
                           <input
-                            type="email"
-                            required
-                            value={newSubEmail}
-                            onChange={(e) => setNewSubEmail(e.target.value)}
-                            placeholder="customer.email@domain.com"
+                            type="text"
+                            value={newSubName}
+                            onChange={(e) => setNewSubName(e.target.value)}
+                            placeholder="Full Name (ሙሉ ስም - optional)"
                             className="w-full text-xs font-semibold pl-9 pr-3 py-2.5 bg-stone-50 text-stone-900 border border-stone-200 hover:border-[#ff4970] focus:border-[#ff4970] rounded-sm focus:outline-none"
                           />
                         </div>
+
                         <button
                           type="submit"
-                          className="bg-[#ff4970] hover:bg-[#e23b5f] text-white text-[10px] font-black tracking-widest uppercase px-5 py-2.5 rounded-sm transition-all duration-300 cursor-pointer border border-[#ff4970]"
+                          className="w-full bg-[#ff4970] hover:bg-[#e23b5f] text-white text-[10px] font-black tracking-widest uppercase py-2.5 rounded-sm transition-all duration-300 cursor-pointer border border-[#ff4970]"
                         >
-                          REGISTER
+                          REGISTER CUSTOMER
                         </button>
                       </form>
                     </div>
@@ -5082,11 +7623,20 @@ export default function AdminPanelModal({
                     <div className="p-4 border-b border-stone-100 flex justify-between items-center bg-stone-50/50">
                       <span className="font-extrabold uppercase tracking-widest text-[11px] text-stone-800 flex items-center space-x-1.5">
                         <Mail size={13} className="text-[#ff4970]" />
-                        <span>Mailing List Database</span>
+                        <span>Mailing & Customers Contacts Ledger (የደንበኞች ዝርዝር ማህደር)</span>
                       </span>
                       {searchQuery && (
                         <span className="text-[10px] text-stone-500 font-semibold">
-                          Found {subscribers.filter(e => e.toLowerCase().includes(searchQuery.toLowerCase())).length} matches
+                          Found {subscribers.filter(sub => {
+                            const q = searchQuery.toLowerCase();
+                            return (
+                              sub.email.toLowerCase().includes(q) ||
+                              (sub.fullName || '').toLowerCase().includes(q) ||
+                              (sub.phone || '').toLowerCase().includes(q) ||
+                              (sub.source || '').toLowerCase().includes(q) ||
+                              (sub.voucherNotes || '').toLowerCase().includes(q)
+                            );
+                          }).length} matches
                         </span>
                       )}
                     </div>
@@ -5095,49 +7645,262 @@ export default function AdminPanelModal({
                       <table className="w-full border-collapse text-left text-xs">
                         <thead>
                           <tr className="bg-stone-100 text-stone-600 font-bold uppercase tracking-wider border-b border-stone-200/60 text-[9px]">
-                            <th className="py-3 px-4">Customer Email</th>
-                            <th className="py-3 px-4">Mailing Class</th>
-                            <th className="py-3 px-4">Status</th>
+                            <th className="py-3 px-4">Customer Name & Email</th>
+                            <th className="py-3 px-4">Phone (ስልክ ቁጥር)</th>
+                            <th className="py-3 px-4">Sales Vouchers (የገዙበት)</th>
+                            <th className="py-3 px-4">Custom Promo Voucher / Notes</th>
+                            <th className="py-3 px-4">Register Channel / Source</th>
+                            <th className="py-3 px-4">Joined Date</th>
                             <th className="py-3 px-4 text-right">Actions</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-stone-100 font-medium">
                           {(() => {
-                            const uniqueList = Array.from(new Set(subscribers.map(e => String(e).trim().toLowerCase()))) as string[];
-                            const filteredList = uniqueList.filter(email => email.includes(searchQuery.toLowerCase()));
+                            const filteredList = subscribers.filter(sub => {
+                              const q = searchQuery.toLowerCase();
+                              return (
+                                sub.email.toLowerCase().includes(q) ||
+                                (sub.fullName || '').toLowerCase().includes(q) ||
+                                (sub.phone || '').toLowerCase().includes(q) ||
+                                (sub.source || '').toLowerCase().includes(q) ||
+                                (sub.voucherNotes || '').toLowerCase().includes(q)
+                              );
+                            });
+
                             if (filteredList.length === 0) {
                               return (
                                 <tr>
-                                  <td colSpan={4} className="py-12 text-center text-stone-400 font-bold uppercase tracking-widest bg-stone-50/20">
-                                    No subscribers found in database / ምንም ተመዝጋቢ አልተገኘም
+                                  <td colSpan={7} className="py-12 text-center text-stone-400 font-bold uppercase tracking-widest bg-stone-50/20">
+                                    No subscribers or customer contacts found / ምንም ተመዝጋቢ አልተገኘም
                                   </td>
                                 </tr>
                               );
                             }
-                            return filteredList.map((email, idx) => (
-                              <tr key={`${email}-${idx}`} className="hover:bg-[#fffbfb]/40 transition-colors">
-                                <td className="py-3 px-4 font-mono text-stone-800 font-bold text-xs">
-                                  {email}
-                                </td>
-                                <td className="py-3 px-4 text-stone-500 uppercase text-[10px] font-bold">
-                                  Private Couture Circle
-                                </td>
-                                <td className="py-3 px-4">
-                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-black tracking-wide uppercase bg-emerald-50 text-emerald-800 border border-emerald-200">
-                                    ● Active
-                                  </span>
-                                </td>
-                                <td className="py-3 px-4 text-right">
-                                  <button
-                                    onClick={() => handleDeleteSubscriber(email)}
-                                    className="text-red-700 hover:text-red-800 hover:bg-red-50 border border-transparent font-black tracking-wider text-[8.5px] px-2.5 py-1.5 rounded-xs transition-colors cursor-pointer select-none"
-                                    type="button"
-                                  >
-                                    Unsubscribe
-                                  </button>
-                                </td>
-                              </tr>
-                            ));
+                            return filteredList.map((sub, idx) => {
+                              // Find corresponding orders (Sales Vouchers)
+                              const subOrders = (orders || []).filter(order => {
+                                const emailMatch = sub.email && order.email && sub.email.trim().toLowerCase() === order.email.trim().toLowerCase() && !sub.email.toLowerCase().includes('phone-subscriber.com');
+                                const phoneMatch = sub.phone && order.phone && sub.phone.trim().replace(/[^0-9]/g, '') === order.phone.trim().replace(/[^0-9]/g, '');
+                                const nameMatch = sub.fullName && order.fullName && sub.fullName.trim().toLowerCase() === order.fullName.trim().toLowerCase() && sub.fullName.trim().length > 2;
+                                return emailMatch || phoneMatch || nameMatch;
+                              });
+
+                              const totalSpent = subOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
+                              const isExpanded = expandedSubId === sub.email;
+
+                              return (
+                                <React.Fragment key={`${sub.email}-${idx}`}>
+                                  <tr className={`hover:bg-[#fffbfb]/40 transition-colors ${isExpanded ? 'bg-[#ff4970]/5' : ''}`}>
+                                    <td className="py-3 px-4">
+                                      <div className="flex flex-col">
+                                        <span className="font-extrabold text-stone-900 text-xs">
+                                          {sub.fullName || "Anonymous Customer"}
+                                        </span>
+                                        <span className="font-mono text-stone-400 text-[10px] select-all">
+                                          {sub.email}
+                                        </span>
+                                      </div>
+                                    </td>
+                                    <td className="py-3 px-4 font-mono font-bold text-stone-800 text-xs select-all">
+                                      {sub.phone || "—"}
+                                    </td>
+                                    <td className="py-3 px-4">
+                                      {subOrders.length > 0 ? (
+                                        <div className="flex flex-col items-start gap-1">
+                                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-black tracking-wide uppercase bg-pink-50 text-[#ff4970] border border-[#ff4970]/30">
+                                            🛍️ {subOrders.length} Vouchers
+                                          </span>
+                                          <span className="font-mono text-[10px] font-extrabold text-emerald-800">
+                                            {totalSpent.toLocaleString()} ETB
+                                          </span>
+                                        </div>
+                                      ) : (
+                                        <span className="text-stone-400 text-[10px] italic">0 purchases</span>
+                                      )}
+                                    </td>
+                                    <td className="py-3 px-4 max-w-[180px] truncate">
+                                      {sub.voucherNotes ? (
+                                        <span className="font-extrabold text-stone-700 bg-amber-50 text-[9.5px] px-1.5 py-0.5 rounded-xs border border-amber-200 select-all font-mono">
+                                          🎟️ {sub.voucherNotes}
+                                        </span>
+                                      ) : (
+                                        <span className="text-stone-400 text-[10px] italic">—</span>
+                                      )}
+                                    </td>
+                                    <td className="py-3 px-4">
+                                      <span className="inline-block px-2 py-0.5 rounded-sm text-[8.5px] font-black uppercase tracking-wider bg-stone-100 text-stone-600 border border-stone-200">
+                                        {sub.source || "Mailing List"}
+                                      </span>
+                                    </td>
+                                    <td className="py-3 px-4 text-stone-500 text-[10px] font-mono">
+                                      {sub.subscribedAt ? new Date(sub.subscribedAt).toLocaleString('en-US', { dateStyle: 'medium' }) : "—"}
+                                    </td>
+                                    <td className="py-3 px-4 text-right">
+                                      <div className="flex items-center justify-end gap-1.5">
+                                        <button
+                                          onClick={() => {
+                                            if (isExpanded) {
+                                              setExpandedSubId(null);
+                                            } else {
+                                              setExpandedSubId(sub.email);
+                                              setTempVoucherNotes(sub.voucherNotes || '');
+                                            }
+                                          }}
+                                          className={`font-extrabold text-[9px] px-2.5 py-1.5 rounded-xs transition-colors cursor-pointer select-none border ${isExpanded ? 'bg-[#ff4970] text-white border-[#ff4970]' : 'text-stone-700 hover:bg-stone-50 border-stone-200'}`}
+                                          type="button"
+                                        >
+                                          {isExpanded ? 'Close (ዝጋ)' : 'Voucher/History'}
+                                        </button>
+                                        <button
+                                          onClick={() => handleDeleteSubscriber(sub.email)}
+                                          className="text-red-700 hover:text-red-800 hover:bg-red-50 border border-transparent font-black tracking-wider text-[8.5px] px-2.5 py-1.5 rounded-xs transition-colors cursor-pointer select-none"
+                                          type="button"
+                                        >
+                                          Remove
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+
+                                  {isExpanded && (
+                                    <tr className="bg-stone-50/70">
+                                      <td colSpan={7} className="p-4 border-b border-stone-200">
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 animate-fadeIn">
+                                          {/* Left column: customer credit/promo vouchers */}
+                                          <div className="bg-white p-4 border border-stone-200 rounded-sm space-y-3">
+                                            <div className="flex justify-between items-center border-b border-stone-100 pb-2">
+                                              <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#ff4970] flex items-center gap-1">
+                                                <span>🎫 CUSTOMER PROMO VOUCHERS</span>
+                                              </span>
+                                              <span className="text-[9px] text-stone-400 font-mono">Ref: {sub.email.substring(0, 15)}...</span>
+                                            </div>
+
+                                            <div className="space-y-2">
+                                              <label className="block text-[10px] font-bold text-stone-600 uppercase">Customer Discount Codes & Credit Notes (የቅናሽ ቫውቸር እና ማስታወሻ)</label>
+                                              {editingSubId === sub.email ? (
+                                                <div className="space-y-2">
+                                                  <textarea
+                                                    rows={2}
+                                                    value={tempVoucherNotes}
+                                                    onChange={(e) => setTempVoucherNotes(e.target.value)}
+                                                    placeholder="Type voucher code or credit note e.g., 'SAVE300 - 300 ETB Loyalty Credit'"
+                                                    className="w-full text-xs p-2 bg-stone-50 text-stone-900 border border-stone-200 focus:outline-none focus:border-[#ff4970] rounded-sm font-semibold"
+                                                  />
+                                                  <div className="flex justify-end gap-1.5">
+                                                    <button
+                                                      onClick={() => setEditingSubId(null)}
+                                                      className="text-stone-500 hover:bg-stone-100 text-[9px] font-bold px-3 py-1.5 rounded-sm uppercase transition-colors"
+                                                      type="button"
+                                                    >
+                                                      Cancel
+                                                    </button>
+                                                    <button
+                                                      onClick={() => {
+                                                        handleSaveSubscriberVoucherNotes(sub.email, tempVoucherNotes);
+                                                      }}
+                                                      className="bg-[#ff4970] hover:bg-[#e23b5f] text-white text-[9px] font-black px-4 py-1.5 rounded-sm uppercase transition-all"
+                                                      type="button"
+                                                    >
+                                                      Save Voucher Info
+                                                    </button>
+                                                  </div>
+                                                </div>
+                                              ) : (
+                                                <div className="bg-stone-50 p-3 rounded-xs border border-stone-150 relative group">
+                                                  {sub.voucherNotes ? (
+                                                    <p className="text-xs font-mono font-extrabold text-stone-850 select-all whitespace-pre-line">
+                                                      {sub.voucherNotes}
+                                                    </p>
+                                                  ) : (
+                                                    <p className="text-xs text-stone-400 italic">No special promo vouchers or store credits assigned.</p>
+                                                  )}
+                                                  <button
+                                                    onClick={() => {
+                                                      setEditingSubId(sub.email);
+                                                      setTempVoucherNotes(sub.voucherNotes || '');
+                                                    }}
+                                                    className="absolute right-2 top-2 bg-[#ff4970] hover:bg-[#e23b5f] text-white text-[8.5px] font-extrabold px-2 py-1 rounded-sm uppercase transition-all"
+                                                    type="button"
+                                                  >
+                                                    Edit Voucher
+                                                  </button>
+                                                </div>
+                                              )}
+                                            </div>
+
+                                            <div className="pt-2 border-t border-stone-100 flex flex-wrap gap-2 justify-between items-center">
+                                              <span className="text-[10px] text-stone-500">Need to ring up a sale for this customer?</span>
+                                              <button
+                                                onClick={() => {
+                                                  setPosClientName(sub.fullName || "Anonymous Customer");
+                                                  setPosClientPhone(sub.phone || "");
+                                                  setActiveTab('pos');
+                                                  triggerToast(`🛍️ POS checkout fields configured for ${sub.fullName || 'this customer'}!`);
+                                                }}
+                                                className="bg-[#ff4970]/10 text-[#ff4970] hover:bg-[#ff4970]/20 border border-[#ff4970]/20 text-[9px] font-black px-3 py-1.5 rounded-sm uppercase transition-all cursor-pointer"
+                                                type="button"
+                                              >
+                                                🛒 Create POS Sale
+                                              </button>
+                                            </div>
+                                          </div>
+
+                                          {/* Right column: purchase vouchers history ledger */}
+                                          <div className="bg-white p-4 border border-stone-200 rounded-sm space-y-3 flex flex-col justify-between">
+                                            <div>
+                                              <div className="flex justify-between items-center border-b border-stone-100 pb-2 mb-2">
+                                                <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#ff4970] flex items-center gap-1">
+                                                  <span>🧾 PURCHASE SALES VOUCHERS (የግዢ ደረሰኞች ታሪክ)</span>
+                                                </span>
+                                                <span className="text-[10px] font-extrabold text-stone-800">{subOrders.length} Completed</span>
+                                              </div>
+
+                                              {subOrders.length > 0 ? (
+                                                <div className="max-h-[160px] overflow-y-auto space-y-1.5 pr-1 font-sans">
+                                                  {subOrders.map(order => (
+                                                    <div key={order.id} className="flex justify-between items-center bg-stone-50 hover:bg-[#fff5f6]/50 p-2 rounded-xs border border-stone-150 text-[11px] transition-colors">
+                                                      <div className="flex flex-col">
+                                                        <span className="font-extrabold text-stone-850 font-mono">#{order.id}</span>
+                                                        <span className="text-[10px] text-stone-500">{order.date ? new Date(order.date).toLocaleDateString() : '—'} • {order.paymentMethod ? order.paymentMethod.toUpperCase() : 'TELEBIRR'}</span>
+                                                      </div>
+                                                      <div className="flex items-center gap-2">
+                                                        <span className="font-mono font-black text-stone-900">{order.totalAmount ? order.totalAmount.toLocaleString() : '0'} ETB</span>
+                                                        <button
+                                                          onClick={() => {
+                                                            setSearchQuery(order.id);
+                                                            setActiveTab('orders');
+                                                            triggerToast(`🔍 Filtering sales voucher #${order.id}`);
+                                                          }}
+                                                          className="text-[#ff4970] hover:underline font-black uppercase text-[8.5px]"
+                                                          type="button"
+                                                        >
+                                                          View
+                                                        </button>
+                                                      </div>
+                                                    </div>
+                                                  ))}
+                                                </div>
+                                              ) : (
+                                                <div className="text-center py-6 border border-dashed border-stone-200 rounded-sm bg-stone-50/50">
+                                                  <p className="text-[11px] text-stone-400 italic">No sales transactions logged for this client profile.</p>
+                                                </div>
+                                              )}
+                                            </div>
+
+                                            <div className="pt-2 border-t border-stone-100 flex justify-between items-center">
+                                              <span className="text-[10px] text-stone-500">Total accumulated value:</span>
+                                              <span className="font-mono text-xs font-black text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-sm border border-emerald-100">
+                                                {totalSpent.toLocaleString()} ETB
+                                              </span>
+                                            </div>
+                                          </div>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  )}
+                                </React.Fragment>
+                              );
+                            });
                           })()}
                         </tbody>
                       </table>

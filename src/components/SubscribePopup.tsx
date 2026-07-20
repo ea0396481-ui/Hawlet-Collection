@@ -5,13 +5,14 @@
 
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Mail, Check, Sparkles } from 'lucide-react';
+import { X, Mail, Check, Sparkles, Phone } from 'lucide-react';
 
 import { saveSubscriber } from '../firestoreService';
 
 export default function SubscribePopup() {
   const [isOpen, setIsOpen] = useState(false);
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [subscribed, setSubscribed] = useState(false);
   const [isDone, setIsDone] = useState(false);
 
@@ -51,11 +52,12 @@ export default function SubscribePopup() {
   const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanEmail = email.trim();
-    if (!cleanEmail) return;
+    const cleanPhone = phone.trim();
+    if (!cleanEmail && !cleanPhone) return;
 
     try {
       // Save subscriber to Cloud Firestore
-      await saveSubscriber(cleanEmail);
+      await saveSubscriber(cleanEmail, cleanPhone, "", "Popup Notification");
       
       // Mark locally as subscribed so the popup doesn't reappear on this device
       localStorage.setItem('fustaann_has_subscribed', 'true');
@@ -65,6 +67,7 @@ export default function SubscribePopup() {
 
     setSubscribed(true);
     setEmail('');
+    setPhone('');
     setIsDone(true);
 
     // Auto close after 3 seconds
@@ -140,6 +143,17 @@ export default function SubscribePopup() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="Enter your email / ኢሜል ያስገቡ"
+                  className="w-full text-[11px] font-semibold pl-9 pr-3 py-2.5 bg-stone-50 text-stone-900 border border-stone-200 hover:border-[#ff4970] focus:border-[#ff4970] rounded-sm focus:outline-none placeholder:text-stone-400"
+                />
+              </div>
+
+              <div className="relative">
+                <Phone size={14} className="text-[#ff4970] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="Phone number (optional) / ስልክ ቁጥር"
                   className="w-full text-[11px] font-semibold pl-9 pr-3 py-2.5 bg-stone-50 text-stone-900 border border-stone-200 hover:border-[#ff4970] focus:border-[#ff4970] rounded-sm focus:outline-none placeholder:text-stone-400"
                 />
               </div>

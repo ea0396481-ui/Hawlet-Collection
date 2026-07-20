@@ -4,21 +4,23 @@
  */
 
 import React, { useState } from 'react';
-import { Mail, Check, Sparkles } from 'lucide-react';
+import { Mail, Check, Sparkles, Phone } from 'lucide-react';
 import { saveSubscriber } from '../firestoreService';
 
 export default function Newsletter() {
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [subscribed, setSubscribed] = useState(false);
 
   const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanEmail = email.trim();
-    if (!cleanEmail) return;
+    const cleanPhone = phone.trim();
+    if (!cleanEmail && !cleanPhone) return;
 
     try {
       // Persist to Cloud Firestore (required for multi-device sync)
-      await saveSubscriber(cleanEmail);
+      await saveSubscriber(cleanEmail, cleanPhone, "", "Newsletter Footer");
 
       // Set local UI flags to prevent repetitive prompts
       localStorage.setItem('fustaann_has_subscribed', 'true');
@@ -28,6 +30,7 @@ export default function Newsletter() {
 
     setSubscribed(true);
     setEmail('');
+    setPhone('');
     setTimeout(() => {
       setSubscribed(false);
     }, 4000);
@@ -61,26 +64,40 @@ export default function Newsletter() {
             </span>
           </div>
         ) : (
-          <form onSubmit={handleSubscribe} className="flex flex-col sm:flex-row gap-2 max-w-md mx-auto" id="newsletter-submit-form">
-            <div className="relative flex-1">
-              <Mail size={15} className="text-[#ff4970] absolute left-4.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="Enter your email address"
-                className="w-full text-xs font-semibold pl-11 pr-4 py-3.5 bg-white duration-200 focus:bg-stone-50 text-stone-900 font-sans border border-stone-200 hover:border-[#ff4970] focus:border-[#ff4970] rounded-sm focus:outline-none placeholder:text-stone-400"
-                id="newsletter-email-input"
-              />
+          <form onSubmit={handleSubscribe} className="space-y-2 max-w-md mx-auto" id="newsletter-submit-form">
+            <div className="flex flex-col sm:flex-row gap-2">
+              <div className="relative flex-1">
+                <Mail size={15} className="text-[#ff4970] absolute left-4.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Enter your email address"
+                  className="w-full text-xs font-semibold pl-11 pr-4 py-3.5 bg-white duration-200 focus:bg-stone-50 text-stone-900 font-sans border border-stone-200 hover:border-[#ff4970] focus:border-[#ff4970] rounded-sm focus:outline-none placeholder:text-stone-400"
+                  id="newsletter-email-input"
+                />
+              </div>
+
+              <div className="relative flex-1">
+                <Phone size={15} className="text-[#ff4970] absolute left-4.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="Enter your phone number (optional)"
+                  className="w-full text-xs font-semibold pl-11 pr-4 py-3.5 bg-white duration-200 focus:bg-stone-50 text-stone-900 font-sans border border-stone-200 hover:border-[#ff4970] focus:border-[#ff4970] rounded-sm focus:outline-none placeholder:text-stone-400"
+                  id="newsletter-phone-input"
+                />
+              </div>
             </div>
             
             <button
               type="submit"
-              className="bg-[#ff4970] hover:bg-[#e23b5f] text-white border border-[#ff4970] text-xs font-black tracking-widest uppercase py-3.5 px-7 rounded-sm transition-all duration-300 focus:outline-none focus:ring-1 focus:ring-[#ff4970] cursor-pointer"
+              className="w-full bg-[#ff4970] hover:bg-[#e23b5f] text-white border border-[#ff4970] text-xs font-black tracking-widest uppercase py-3.5 px-7 rounded-sm transition-all duration-300 focus:outline-none focus:ring-1 focus:ring-[#ff4970] cursor-pointer"
               id="newsletter-btn-subscribe"
             >
-              SUBSCRIBE
+              SUBSCRIBE / ይመዝገቡ
             </button>
           </form>
         )}

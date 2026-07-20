@@ -5,8 +5,7 @@
 
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { BookOpen, Calendar, Clock, X, ArrowUpRight } from 'lucide-react';
-import { RECENT_POSTS } from '../data';
+import { BookOpen, Calendar, Clock, X, ArrowUpRight, AlertCircle } from 'lucide-react';
 import { BlogPost } from '../types';
 import ImageWithFallback from './ImageWithFallback';
 
@@ -14,7 +13,7 @@ interface BlogSectionProps {
   posts?: BlogPost[];
 }
 
-export default function BlogSection({ posts = RECENT_POSTS }: BlogSectionProps) {
+export default function BlogSection({ posts = [] }: BlogSectionProps) {
   const [activePost, setActivePost] = useState<BlogPost | null>(null);
 
   return (
@@ -32,61 +31,73 @@ export default function BlogSection({ posts = RECENT_POSTS }: BlogSectionProps) 
           <div className="w-12 h-1 bg-[#ff4970] mx-auto mt-2 mb-4" />
         </div>
 
-        {/* Posts grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-          {posts.map((post) => (
-            <article
-              key={post.id}
-              className="bg-white border border-[#ffb3c1]/30 rounded-sm overflow-hidden flex flex-col hover:shadow-lg hover:border-[#ff4970]/30 transition-all duration-300 group"
-              id={`blog-post-card-${post.id}`}
-            >
-              <div className="aspect-[16/10] bg-sand-100 overflow-hidden relative">
-                <ImageWithFallback
-                  src={post.imageUrl}
-                  alt={post.title}
-                  className="w-full h-full object-cover group-hover:scale-102 duration-300 ease-out"
-                />
-                <span className="absolute bottom-3 left-3 bg-[#ff4970] text-white font-sans text-[8px] font-extrabold px-2.5 py-1 uppercase tracking-wider">
-                  {post.category}
-                </span>
-              </div>
-
-              <div className="p-6 text-left flex-1 flex flex-col justify-between font-sans">
-                <div>
-                  {/* Meta tag date and read time */}
-                  <div className="flex items-center space-x-3 text-[10px] text-[#ff4970]/80 font-bold uppercase tracking-wider mb-2.5">
-                    <span className="flex items-center">
-                      <Calendar size={11} className="mr-1" />
-                      {post.date}
-                    </span>
-                    <span>•</span>
-                    <span className="flex items-center">
-                      <Clock size={11} className="mr-1" />
-                      {post.readTime}
-                    </span>
-                  </div>
-
-                  <h3 className="text-stone-950 font-black text-sm md:text-base tracking-wide leading-snug line-clamp-2 mb-3 group-hover:text-[#ff4970] transition-colors duration-200">
-                    {post.title}
-                  </h3>
-
-                  <p className="text-stone-500 text-xs md:text-[13px] leading-relaxed line-clamp-3 mb-5">
-                    {post.snippet}
-                  </p>
+        {posts.length === 0 ? (
+          <div className="py-12 text-center select-none bg-white border border-[#ffb3c1]/20 rounded-sm p-8" id="blog-empty-view">
+            <BookOpen size={32} className="text-stone-300 mx-auto mb-3 stroke-1" />
+            <h4 className="text-xs font-black uppercase tracking-wider text-stone-600 mb-1">
+              No Editorial Articles Available
+            </h4>
+            <p className="text-[11px] text-stone-400 max-w-xs mx-auto leading-relaxed uppercase">
+              Check back soon for the latest modest fashion insights.
+            </p>
+          </div>
+        ) : (
+          /* Posts grid */
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+            {posts.map((post) => (
+              <article
+                key={post.id}
+                className="bg-white border border-[#ffb3c1]/30 rounded-sm overflow-hidden flex flex-col hover:shadow-lg hover:border-[#ff4970]/30 transition-all duration-300 group"
+                id={`blog-post-card-${post.id}`}
+              >
+                <div className="aspect-[16/10] bg-sand-100 overflow-hidden relative">
+                  <ImageWithFallback
+                    src={post.imageUrl}
+                    alt={post.title}
+                    className="w-full h-full object-cover group-hover:scale-102 duration-300 ease-out"
+                  />
+                  <span className="absolute bottom-3 left-3 bg-[#ff4970] text-white font-sans text-[8px] font-extrabold px-2.5 py-1 uppercase tracking-wider">
+                    {post.category}
+                  </span>
                 </div>
 
-                <button
-                  onClick={() => setActivePost(post)}
-                  className="inline-flex items-center space-x-1 text-stone-950 text-xs font-black tracking-widest uppercase hover:text-[#ff4970] mt-auto pt-4 border-t border-stone-100 focus:outline-none w-full cursor-pointer transition-colors duration-200"
-                  id={`read-article-btn-${post.id}`}
-                >
-                  <span>Read Full Article</span>
-                  <ArrowUpRight size={13} className="group-hover:translate-x-0.5 group-hover:-translate-y-0.5 duration-150" />
-                </button>
-              </div>
-            </article>
-          ))}
-        </div>
+                <div className="p-6 text-left flex-1 flex flex-col justify-between font-sans">
+                  <div>
+                    {/* Meta tag date and read time */}
+                    <div className="flex items-center space-x-3 text-[10px] text-[#ff4970]/80 font-bold uppercase tracking-wider mb-2.5">
+                      <span className="flex items-center">
+                        <Calendar size={11} className="mr-1" />
+                        {post.date}
+                      </span>
+                      <span>•</span>
+                      <span className="flex items-center">
+                        <Clock size={11} className="mr-1" />
+                        {post.readTime}
+                      </span>
+                    </div>
+
+                    <h3 className="text-stone-950 font-black text-sm md:text-base tracking-wide leading-snug line-clamp-2 mb-3 group-hover:text-[#ff4970] transition-colors duration-200">
+                      {post.title}
+                    </h3>
+
+                    <p className="text-stone-500 text-xs md:text-[13px] leading-relaxed line-clamp-3 mb-5">
+                      {post.snippet}
+                    </p>
+                  </div>
+
+                  <button
+                    onClick={() => setActivePost(post)}
+                    className="inline-flex items-center space-x-1 text-stone-950 text-xs font-black tracking-widest uppercase hover:text-[#ff4970] mt-auto pt-4 border-t border-stone-100 focus:outline-none w-full cursor-pointer transition-colors duration-200"
+                    id={`read-article-btn-${post.id}`}
+                  >
+                    <span>Read Full Article</span>
+                    <ArrowUpRight size={13} className="group-hover:translate-x-0.5 group-hover:-translate-y-0.5 duration-150" />
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
 
         {/* Modal display viewer for reading full blogs */}
         <AnimatePresence>
