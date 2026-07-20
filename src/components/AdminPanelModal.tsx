@@ -11,7 +11,7 @@ import {
   Search, SlidersHorizontal, DollarSign, Calendar, Lock, Instagram, Mail,
   LayoutDashboard, Percent, Settings, Activity, ShieldAlert, Bell, Printer, Calculator,
   Warehouse, Copy, Download, Upload, Shield, Heart, Layers, Globe, Languages, Link,
-  User, Phone
+  User, Phone, ChevronUp, ChevronDown
 } from 'lucide-react';
 import { 
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, 
@@ -345,6 +345,18 @@ export default function AdminPanelModal({
   const [posGeneratedReceipt, setPosGeneratedReceipt] = useState<any | null>(null);
   const [posIsSaving, setPosIsSaving] = useState(false);
   const [posVoucherDiscount, setPosVoucherDiscount] = useState(0);
+
+  const posCustomerListRef = React.useRef<HTMLDivElement>(null);
+
+  const scrollPosCustomers = (direction: 'up' | 'down') => {
+    if (posCustomerListRef.current) {
+      const scrollAmount = 120;
+      posCustomerListRef.current.scrollBy({
+        top: direction === 'up' ? -scrollAmount : scrollAmount,
+        behavior: 'smooth'
+      });
+    }
+  };
 
   const handleBarcodeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -6020,15 +6032,39 @@ export default function AdminPanelModal({
                         </div>
 
                         {showPosCustomerDropdown && (
-                          <div className="bg-stone-50 p-2 border border-stone-200 rounded-sm space-y-2 max-h-[220px] overflow-y-auto animate-fadeIn">
-                            <input
-                              type="text"
-                              placeholder="Filter registered customers by name or phone..."
-                              value={posCustomerSearch}
-                              onChange={(e) => setPosCustomerSearch(e.target.value)}
-                              className="w-full bg-white border border-stone-200 rounded-xs px-2.5 py-1.5 text-[11px] focus:ring-1 focus:ring-[#801325] focus:outline-none placeholder-stone-400 font-medium"
-                            />
-                            <div className="space-y-1">
+                          <div className="bg-stone-50 p-2.5 border border-stone-200 rounded-sm space-y-2.5 animate-fadeIn">
+                            {/* Search bar + Scroll Up/Down Buttons */}
+                            <div className="flex items-center space-x-1.5">
+                              <input
+                                type="text"
+                                placeholder="Filter registered customers..."
+                                value={posCustomerSearch}
+                                onChange={(e) => setPosCustomerSearch(e.target.value)}
+                                className="flex-1 bg-white border border-stone-200 rounded-xs px-2.5 py-1.5 text-[11px] focus:ring-1 focus:ring-[#801325] focus:outline-none placeholder-stone-400 font-medium"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => scrollPosCustomers('up')}
+                                className="p-1.5 bg-white hover:bg-[#ff4970] hover:text-white text-stone-600 rounded-xs transition-colors cursor-pointer flex items-center justify-center border border-stone-200 shadow-2xs active:scale-95"
+                                title="Scroll Up (ወደ ላይ)"
+                              >
+                                <ChevronUp size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => scrollPosCustomers('down')}
+                                className="p-1.5 bg-white hover:bg-[#ff4970] hover:text-white text-stone-600 rounded-xs transition-colors cursor-pointer flex items-center justify-center border border-stone-200 shadow-2xs active:scale-95"
+                                title="Scroll Down (ወደ ታች)"
+                              >
+                                <ChevronDown size={13} />
+                              </button>
+                            </div>
+
+                            {/* Scrollable list area */}
+                            <div 
+                              ref={posCustomerListRef}
+                              className="space-y-1 max-h-[160px] overflow-y-auto scroll-smooth pr-1"
+                            >
                               {subscribers
                                 .filter(sub => {
                                   if (!posCustomerSearch.trim()) return true;

@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Sparkles, SlidersHorizontal, ArrowUpDown, Heart, X, ShoppingBag, Grid, Eye, AlertCircle } from 'lucide-react';
+import { Sparkles, SlidersHorizontal, ArrowUpDown, Heart, X, ShoppingBag, Grid, Eye, AlertCircle, ChevronUp, ChevronDown } from 'lucide-react';
 
 import { Product, CartItem, Review, BlogPost, HeroSlide, Category, InstagramPost } from './types';
 import { TRANSLATIONS, Language } from './translations';
@@ -56,7 +56,8 @@ import {
   saveUserWishlist,
   saveGeneralSettings,
   saveInstagramSettings,
-  saveStoreConfig
+  saveStoreConfig,
+  saveSubscriber
 } from './firestoreService';
 
 export default function App() {
@@ -83,6 +84,21 @@ export default function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [adminOpen, setAdminOpen] = useState(false);
+
+  // Scroll up & down tracking state
+  const [showScrollButtons, setShowScrollButtons] = useState(false);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      if (window.scrollY > 300) {
+        setShowScrollButtons(true);
+      } else {
+        setShowScrollButtons(false);
+      }
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
 
   const triggerToast = (msg: string) => {
     setToastMsg(msg);
@@ -962,6 +978,7 @@ export default function App() {
         logoUrl={logoUrl}
         onOpenAuth={() => setAuthModalOpen(true)}
         currentUser={currentUser}
+        productsList={productsList}
       />
 
       {/* 3. Hero slide Carousel */}
@@ -1092,6 +1109,37 @@ export default function App() {
         telegramRecipient={telegramRecipient}
       />
 
+      {/* Floating Scroll Controls */}
+      <AnimatePresence>
+        {showScrollButtons && (
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 20 }}
+            className="fixed bottom-6 right-6 z-40 flex flex-col items-center bg-white border border-[#F1DDE4] p-1.5 rounded-full shadow-elegant space-y-1.5"
+            id="floating-scroll-controls"
+          >
+            <button
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              className="p-3 bg-stone-50 hover:bg-[#7A1234] text-stone-600 hover:text-white rounded-full transition-colors cursor-pointer flex items-center justify-center shadow-2xs hover:shadow-md"
+              title="Scroll Up"
+              id="scroll-to-top-btn"
+            >
+              <ChevronUp size={16} />
+            </button>
+            <div className="w-6 h-[1px] bg-[#F1DDE4]" />
+            <button
+              onClick={() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' })}
+              className="p-3 bg-stone-50 hover:bg-[#7A1234] text-stone-600 hover:text-white rounded-full transition-colors cursor-pointer flex items-center justify-center shadow-2xs hover:shadow-md"
+              title="Scroll Down"
+              id="scroll-to-bottom-btn"
+            >
+              <ChevronDown size={16} />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* --- FLOATING OVERLAY DIALOGS --- */}
 
       {/* A. Slider Cart sidebar Drawer drawer */}
@@ -1120,6 +1168,14 @@ export default function App() {
         orders={ordersList}
         onOrderCreated={async (newOrder) => {
           await saveOrder(newOrder);
+          // Auto register customer in Customers list
+          if (newOrder.fullName && newOrder.fullName.toLowerCase() !== "walk-in customer") {
+            try {
+              await saveSubscriber(newOrder.email, newOrder.phone, newOrder.fullName, 'Online Web Checkout');
+            } catch (err) {
+              console.error("Failed to auto-register customer on web checkout:", err);
+            }
+          }
           setOrdersList(prev => [newOrder, ...prev]);
           try {
             const stored = localStorage.getItem('abayatopia_client_orders');

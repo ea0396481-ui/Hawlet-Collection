@@ -7,7 +7,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Instagram, Heart, MessageCircle, ExternalLink, 
-  ShoppingBag, Sparkles, RefreshCw, AlertCircle, CheckCircle, ArrowRight
+  ShoppingBag, Sparkles, RefreshCw, AlertCircle, CheckCircle, ArrowRight, Star
 } from 'lucide-react';
 import { Product, InstagramPost } from '../types';
 import { Language } from '../translations';
@@ -52,7 +52,6 @@ export default function InstagramFeed({
     setLoading(true);
     setErrorMsg(null);
     try {
-      // Instagram Business/Basic Display API Request:
       const response = await fetch(
         `https://graph.instagram.com/me/media?fields=id,media_type,media_url,caption,timestamp,permalink,thumbnail_url,like_count,comments_count&access_token=${instagramAccessToken}`
       );
@@ -64,9 +63,7 @@ export default function InstagramFeed({
       const data = await response.json();
       
       if (data && data.data) {
-        // Map native Instagram fields into our high-level structure
         const mapped: InstagramPost[] = data.data.map((item: any, idx: number) => {
-          // Pre-tag random products dynamically to demonstrate Shoppable Feed
           const matchingProds = [
             "amaani-embroidered", 
             "dilshah-embellished", 
@@ -107,31 +104,30 @@ export default function InstagramFeed({
     }
   };
 
-  // Find products tagged in a post
   const getTaggedProducts = (post: InstagramPost): Product[] => {
     if (!post.taggedProductIds || post.taggedProductIds.length === 0) return [];
     return products.filter(p => post.taggedProductIds?.includes(p.id));
   };
 
   return (
-    <section className="bg-white text-stone-850 py-16 px-4 md:px-8 border-t border-stone-100 relative overflow-hidden font-sans select-none" id="instagram-feed-section">
-      <div className="max-w-7xl mx-auto space-y-10">
+    <section className="bg-white text-text-primary py-24 px-4 sm:px-6 lg:px-8 border-t border-luxury-border/40 relative overflow-hidden font-sans select-none" id="instagram-feed-section">
+      <div className="max-w-7xl mx-auto space-y-12">
         
         {/* Section Header with Instagram Branding */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between border-b border-stone-100 pb-6 text-left shrink-0">
-          <div className="space-y-3">
-            <div className="inline-flex items-center space-x-2 text-[#ff4970] bg-[#ffe5ec] px-3.5 py-1.5 rounded-full border border-[#ffccd5]">
+        <div className="flex flex-col md:flex-row md:items-end justify-between border-b border-luxury-border/30 pb-8 text-left gap-6">
+          <div className="space-y-4">
+            <div className="inline-flex items-center space-x-2 text-rose-pink bg-rose-pink/10 px-3.5 py-1.5 rounded-md border border-rose-pink/25">
               <Instagram size={13} className="animate-pulse" />
-              <span className="text-[10px] font-black tracking-widest uppercase">
+              <span className="text-[10px] font-btn font-extrabold tracking-widest uppercase">
                 {language === 'am' ? 'ማህበራዊ ሚዲያ ሰነድ' : 'SOCIAL SHOPPING EXPERIENCE'}
               </span>
             </div>
             
             <div>
-              <h2 className="text-xl md:text-2xl font-black tracking-widest uppercase text-stone-900 leading-tight">
-                {language === 'am' ? 'ኢንስታግራም ገጻችንን ይግዙ' : 'SHOP THE LOOK'}
+              <h2 className="text-3xl md:text-5xl font-editorial italic font-light text-text-primary uppercase leading-tight">
+                {language === 'am' ? 'ኢንስታግራም ገጻችንን ይግዙ' : 'Shop the Look'}
               </h2>
-              <p className="text-stone-500 text-xs md:text-[13px] mt-1 pr-4 leading-relaxed max-w-xl">
+              <p className="text-text-secondary text-xs md:text-sm mt-2 leading-relaxed max-w-xl font-sans">
                 {language === 'am' 
                   ? 'ከእኛ የኢንስታግራም ተከታታዮች አባያዎችን በተመቻቸ ሁኔታ ይመልከቱ። ምስሉን በመንካት የቀጥታ ልብሶችን በቀጥታ ይግዙ።'
                   : 'Get styling inspiration directly from our brand journal page. Tap any photo below to instantly explore or add tagged pieces to your bag.'}
@@ -139,24 +135,25 @@ export default function InstagramFeed({
             </div>
           </div>
 
-          {/* Profile Badge Tracker */}
-          <div className="mt-6 md:mt-0 flex flex-col sm:flex-row items-start sm:items-center gap-4 bg-stone-50 border border-stone-150 p-4 rounded-xs shrink-0">
+          {/* Profile Badge Tracker with 16px rounded corners */}
+          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 bg-luxury-bg border border-luxury-border p-5 rounded-[16px] shrink-0 shadow-sm">
             <div className="flex items-center space-x-3.5">
               {/* Profile Avatar */}
-              <div className="w-11 h-11 rounded-full bg-gradient-to-tr from-[#f9ce34] via-[#ee2a7b] to-[#6228d7] p-[1.5px] shadow-sm shrink-0">
-                <div className="w-full h-full bg-stone-950 rounded-full flex items-center justify-center text-white font-extrabold text-[13px]">
+              <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-[#f9ce34] via-[#ee2a7b] to-[#6228d7] p-[1.5px] shadow-sm shrink-0">
+                <div className="w-full h-full bg-stone-900 rounded-full flex items-center justify-center text-white font-extrabold text-[12px] font-btn">
                   HC
                 </div>
               </div>
               
               <div className="text-left font-sans">
-                <h4 className="text-xs font-black text-stone-900 tracking-wide uppercase leading-none">@{instagramHandle}</h4>
-                <span className="text-[10px] text-stone-400 font-bold block mt-1 uppercase tracking-wider">HAWLET BOUTIQUE</span>
+                <h4 className="text-xs font-btn font-bold text-text-primary tracking-wide uppercase leading-none">@{instagramHandle}</h4>
+                <span className="text-[9.5px] text-text-secondary/70 font-semibold block mt-1 uppercase tracking-widest">Hawlet Boutique</span>
                 
                 {/* Stats */}
-                <div className="flex items-center space-x-3.5 mt-1.5 text-[9px] text-stone-500 font-black tracking-wider">
-                  <span><strong>14.5K</strong> FOLLOWERS</span>
-                  <span><strong>192</strong> POSTS</span>
+                <div className="flex items-center space-x-3 mt-1.5 text-[9.5px] text-text-secondary font-bold tracking-wider">
+                  <span><strong>14.5K</strong> Followers</span>
+                  <span>•</span>
+                  <span><strong>192</strong> Posts</span>
                 </div>
               </div>
             </div>
@@ -167,18 +164,18 @@ export default function InstagramFeed({
                 href={instagramHandle.startsWith('http') ? instagramHandle : `https://instagram.com/${instagramHandle}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex-1 sm:flex-none inline-flex items-center justify-center space-x-1 px-4 py-2 bg-stone-900 hover:bg-[#ff4970] text-white border border-stone-900 hover:border-[#ff4970] text-[10px] font-black tracking-widest uppercase rounded-xs transition-all cursor-pointer"
+                className="flex-1 sm:flex-none inline-flex items-center justify-center space-x-1 px-5 h-10 bg-luxury-burgundy hover:bg-soft-gold text-white hover:text-luxury-burgundy text-[10px] font-btn font-bold tracking-widest uppercase rounded-full shadow-sm transition-all duration-300 cursor-pointer border border-luxury-burgundy hover:border-soft-gold"
                 id="follow-brand-insta-btn"
               >
-                <span>FOLLOW US</span>
-                <ArrowRight size={10} className="ml-0.5" />
+                <span>Follow us</span>
+                <ArrowRight size={10} className="ml-1" />
               </a>
 
               {instagramAccessToken && (
                 <button
                   onClick={fetchLiveInstagramFeed}
                   disabled={loading}
-                  className="p-2 border border-stone-250 hover:border-stone-900 text-stone-500 hover:text-stone-900 rounded-xs bg-white transition-all focus:outline-none cursor-pointer"
+                  className="w-10 h-10 border border-luxury-border hover:border-luxury-burgundy text-text-secondary hover:text-luxury-burgundy rounded-full bg-white transition-all flex items-center justify-center focus:outline-none cursor-pointer shadow-sm"
                   title="Sync Feed with Instagram"
                   aria-label="Synchronize feed"
                   id="sync-insta-btn"
@@ -200,13 +197,13 @@ export default function InstagramFeed({
               className="text-center font-sans tracking-wide text-[10px] font-bold"
             >
               {errorMsg && (
-                <div className="inline-flex items-center space-x-1.5 bg-yellow-50 text-yellow-800 px-3 py-1 rounded-sm border border-yellow-200">
+                <div className="inline-flex items-center space-x-1.5 bg-yellow-50 text-yellow-800 px-3.5 py-1.5 rounded-md border border-yellow-200">
                   <AlertCircle size={11} />
                   <span>{errorMsg}</span>
                 </div>
               )}
               {successMsg && (
-                <div className="inline-flex items-center space-x-1.5 bg-green-50 text-green-800 px-3 py-1 rounded-sm border border-green-200">
+                <div className="inline-flex items-center space-x-1.5 bg-green-50 text-green-800 px-3.5 py-1.5 rounded-md border border-green-200">
                   <CheckCircle size={11} />
                   <span>{successMsg}</span>
                 </div>
@@ -217,16 +214,16 @@ export default function InstagramFeed({
 
         {/* LOADING SHIMMER GRID */}
         {loading ? (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4" id="insta-loading-grid">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-6" id="insta-loading-grid">
             {[...Array(4)].map((_, idx) => (
-              <div key={idx} className="aspect-square bg-stone-100 rounded-sm animate-pulse flex items-center justify-center border border-stone-200/40">
-                <Instagram size={24} className="text-stone-300 animate-spin" />
+              <div key={idx} className="aspect-square bg-luxury-bg rounded-[16px] animate-pulse flex items-center justify-center border border-luxury-border">
+                <Instagram size={24} className="text-luxury-border animate-spin" />
               </div>
             ))}
           </div>
         ) : (
-          /* INSTAGRAM GRID VIEW */
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-5" id="instagram-posts-container">
+          /* INSTAGRAM GRID VIEW with 16px rounded corners and very soft shadows */
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-6 md:gap-8" id="instagram-posts-container">
             {syncedPosts.map((post) => {
               const tagged = getTaggedProducts(post);
               const hasTags = tagged.length > 0;
@@ -234,7 +231,7 @@ export default function InstagramFeed({
               return (
                 <div
                   key={post.id}
-                  className="group relative aspect-square bg-[#faf9f6] border border-stone-150/80 rounded-sm overflow-hidden shadow-xs hover:shadow-md transition-all duration-300 transform"
+                  className="group relative aspect-square bg-white border border-luxury-border rounded-[16px] overflow-hidden shadow-elegant hover:shadow-elegant-lg transition-all duration-500 transform"
                   onMouseEnter={() => setHoveredPostId(post.id)}
                   onMouseLeave={() => {
                     setHoveredPostId(null);
@@ -253,22 +250,22 @@ export default function InstagramFeed({
 
                   {/* Tag Indicator Anchor on Top-Left */}
                   {hasTags && (
-                    <div className="absolute top-2.5 left-2.5 bg-stone-900/85 backdrop-blur-xs text-white p-1.5 rounded-full z-25 border border-stone-800 pointer-events-none group-hover:opacity-0 transition-opacity">
-                      <ShoppingBag size={11} className="text-[#ff4970] animate-bounce" />
+                    <div className="absolute top-3 left-3 bg-luxury-burgundy text-white p-2 rounded-full z-20 border border-luxury-burgundy pointer-events-none group-hover:opacity-0 transition-opacity shadow-sm">
+                      <ShoppingBag size={11} className="text-soft-gold animate-bounce" />
                     </div>
                   )}
 
                   {/* HOVER OVERLAY SYSTEM */}
-                  <div className="absolute inset-0 bg-stone-950/70 opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-10 flex flex-col justify-between p-4 text-white">
+                  <div className="absolute inset-0 bg-stone-950/75 opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-10 flex flex-col justify-between p-5 text-white">
                     {/* Top Row: Meta stats */}
-                    <div className="flex items-center justify-between text-[11px] font-black tracking-wider text-stone-200">
+                    <div className="flex items-center justify-between text-[11px] font-bold tracking-wider">
                       <div className="flex items-center space-x-3">
-                        <div className="flex items-center space-x-1 hover:text-red-400 cursor-pointer">
-                          <Heart size={12} fill="currentColor" className="text-red-500" />
+                        <div className="flex items-center space-x-1 text-rose-pink hover:text-white transition-colors duration-200 cursor-pointer">
+                          <Heart size={12} fill="currentColor" className="text-rose-pink" />
                           <span>{post.likes}</span>
                         </div>
-                        <div className="flex items-center space-x-1 hover:text-blue-400 cursor-pointer">
-                          <MessageCircle size={12} fill="currentColor" className="text-[#ffe5ec]" />
+                        <div className="flex items-center space-x-1 text-soft-gold hover:text-white transition-colors duration-200 cursor-pointer">
+                          <MessageCircle size={12} fill="currentColor" className="text-soft-gold" />
                           <span>{post.comments}</span>
                         </div>
                       </div>
@@ -278,7 +275,7 @@ export default function InstagramFeed({
                         href={post.permalink}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="p-1.5 bg-stone-800/80 hover:bg-stone-700/80 rounded-full transition-colors focus:outline-none"
+                        className="p-1.5 bg-white/10 hover:bg-white/20 rounded-full transition-colors focus:outline-none"
                         title="View original on Instagram"
                         aria-label="View Instagram post page"
                       >
@@ -287,97 +284,77 @@ export default function InstagramFeed({
                     </div>
 
                     {/* Middle: Caption */}
-                    <p className="text-[10px] text-stone-300 text-left line-clamp-3 select-none leading-relaxed italic pr-2 font-medium">
+                    <p className="text-[11px] text-stone-200 text-left line-clamp-3 select-none leading-relaxed italic pr-2 font-medium font-sans">
                       "{post.caption}"
                     </p>
 
                     {/* Bottom: Interactive shoppable connection */}
                     <div className="space-y-2 select-none" id="shoppable-overlay-container">
                       {hasTags ? (
-                        <div>
+                        <div className="relative">
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
                               setSelectedShopLookPost(selectedShopLookPost?.id === post.id ? null : post);
                             }}
-                            className="w-full bg-[#ff4970] hover:bg-[#e23b5f] text-white text-[9.5px] font-extrabold tracking-widest uppercase py-2 rounded-xs shadow-sm focus:outline-none transition-colors flex items-center justify-center space-x-1 cursor-pointer"
+                            className="w-full bg-luxury-burgundy hover:bg-soft-gold text-white hover:text-luxury-burgundy text-[9.5px] font-btn font-extrabold tracking-widest uppercase py-2.5 rounded-full shadow-sm focus:outline-none transition-colors duration-300 flex items-center justify-center space-x-1 cursor-pointer"
                             id={`shop-btn-${post.id}`}
                           >
-                            <ShoppingBag size={11} />
+                            <ShoppingBag size={11} className="stroke-[2]" />
                             <span>SHOP THE LOOK</span>
                           </button>
+
+                          {/* Mini tagged product list popover when clicked */}
+                          <AnimatePresence>
+                            {selectedShopLookPost?.id === post.id && (
+                              <motion.div
+                                initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                                animate={{ opacity: 1, y: 0, scale: 1 }}
+                                exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                                className="absolute bottom-12 left-0 right-0 bg-white border border-luxury-border p-3.5 rounded-[12px] text-stone-900 shadow-elegant-lg z-30"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <div className="text-left mb-2.5 pb-1 border-b border-luxury-border/30 flex items-center justify-between">
+                                  <span className="text-[9px] font-btn font-extrabold tracking-wider text-rose-pink uppercase">SILHOUETTES FEATURED</span>
+                                  <Star size={8} className="text-soft-gold fill-soft-gold animate-spin" />
+                                </div>
+                                <div className="space-y-2 max-h-[140px] overflow-y-auto">
+                                  {tagged.map(p => (
+                                    <div key={p.id} className="flex items-center justify-between gap-2.5">
+                                      <div className="flex items-center space-x-2">
+                                        <div className="w-8 h-8 rounded-md overflow-hidden bg-luxury-bg border border-luxury-border shrink-0">
+                                          <img src={p.imageUrl} alt={p.name} className="w-full h-full object-cover" />
+                                        </div>
+                                        <div className="text-left font-sans">
+                                          <h5 className="text-[10px] font-bold text-text-primary uppercase truncate max-w-[110px]">{p.name}</h5>
+                                          <span className="text-[9px] text-luxury-burgundy font-semibold font-btn">{p.price} ETB</span>
+                                        </div>
+                                      </div>
+                                      <button
+                                        onClick={() => onQuickView(p)}
+                                        className="bg-luxury-burgundy hover:bg-soft-gold text-white hover:text-luxury-burgundy text-[8px] font-btn font-extrabold px-3 py-1.5 rounded-full transition-all cursor-pointer border border-transparent"
+                                      >
+                                        VIEW
+                                      </button>
+                                    </div>
+                                  ))}
+                                </div>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
                         </div>
                       ) : (
                         <a
                           href={post.permalink}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="w-full bg-stone-800 hover:bg-stone-700 text-stone-100 text-[9px] font-extrabold tracking-widest uppercase py-2 rounded-xs focus:outline-none transition-colors text-center block cursor-pointer"
+                          className="w-full bg-white/10 hover:bg-white/20 text-white text-[9px] font-btn font-bold tracking-widest uppercase py-2.5 rounded-full focus:outline-none transition-all text-center block cursor-pointer border border-white/25"
                         >
                           View Gallery Post
                         </a>
                       )}
                     </div>
                   </div>
-
-                  {/* DETAILED INTERACTIVE SHOP LOOK DRAWER OVERLAY */}
-                  <AnimatePresence>
-                    {selectedShopLookPost?.id === post.id && (
-                      <motion.div
-                        initial={{ y: "100%", opacity: 0 }}
-                        animate={{ y: 0, opacity: 1 }}
-                        exit={{ y: "100%", opacity: 0 }}
-                        transition={{ type: "spring", damping: 25, stiffness: 350 }}
-                        className="absolute inset-x-0 bottom-0 bg-white text-stone-900 border-t border-stone-250 p-3.5 z-30 flex flex-col space-y-2"
-                        id={`shop-look-box-${post.id}`}
-                      >
-                        <div className="flex items-center justify-between text-left select-none border-b border-stone-100 pb-1.5">
-                          <span className="text-[8.5px] text-stone-400 font-extrabold tracking-widest uppercase">TAGGED APPAREL ({tagged.length})</span>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedShopLookPost(null);
-                            }}
-                            className="text-stone-400 hover:text-stone-950 font-black text-[10px] focus:outline-none cursor-pointer"
-                          >
-                            CLOSE
-                          </button>
-                        </div>
-
-                        {tagged.map((prod) => (
-                          <div
-                            key={prod.id}
-                            className="flex items-center justify-between py-1 text-left"
-                            id={`look-item-${prod.id}`}
-                          >
-                            <div className="flex items-center">
-                              <img
-                                src={prod.imageUrl}
-                                alt={prod.name}
-                                className="w-8 h-10 object-cover rounded-xs border border-stone-100 shrink-0"
-                                referrerPolicy="no-referrer"
-                              />
-                              <div className="ml-2.5 font-sans">
-                                <h5 className="text-[10px] font-black tracking-tight text-stone-900 line-clamp-1 pr-1 w-28 sm:w-36">{prod.name}</h5>
-                                <span className="text-[9px] text-stone-600 font-extrabold mt-0.5">Br {prod.price.toLocaleString('en-US')}</span>
-                              </div>
-                            </div>
-
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onQuickView(prod);
-                              }}
-                              className="bg-stone-950 hover:bg-stone-850 text-white text-[9px] font-black tracking-widest uppercase px-3 py-1.5 rounded-sm focus:outline-none transition-colors cursor-pointer"
-                              id={`quick-look-btn-${prod.id}`}
-                            >
-                              QUICK VIEW
-                            </button>
-                          </div>
-                        ))}
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
                 </div>
               );
             })}

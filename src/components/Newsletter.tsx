@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from 'react';
-import { Mail, Check, Sparkles, Phone } from 'lucide-react';
+import { Mail, Check, Sparkles, Phone, Star } from 'lucide-react';
 import { saveSubscriber } from '../firestoreService';
 
 export default function Newsletter() {
@@ -23,7 +23,7 @@ export default function Newsletter() {
       await saveSubscriber(cleanEmail, cleanPhone, "", "Newsletter Footer");
 
       // Set local UI flags to prevent repetitive prompts
-      localStorage.setItem('fustaann_has_subscribed', 'true');
+      localStorage.setItem('hawlet_has_subscribed', 'true');
     } catch (err) {
       console.error("Failed to save subscriber to Firestore:", err);
     }
@@ -37,56 +37,53 @@ export default function Newsletter() {
   };
 
   return (
-    <section className="bg-[#ffe5ec] text-stone-800 py-16 px-4 border-t border-[#ffccd5]" id="newsletter-section">
-      {/* Decorative vector background */}
-      <div className="absolute inset-x-0 bottom-0 top-1/2 bg-gradient-to-t from-[#ffccd5]/20 to-transparent pointer-events-none" />
-
-      <div className="max-w-xl mx-auto text-center relative z-10 select-none">
+    <section className="bg-luxury-bg py-20 px-4 border-t border-luxury-border/60" id="newsletter-section">
+      <div className="max-w-3xl mx-auto text-center relative z-10 select-none bg-white p-8 md:p-12 rounded-[16px] border border-luxury-border shadow-elegant">
         
-        <div className="inline-flex items-center space-x-1 mb-3.5 text-[#ff4970]">
-          <Sparkles size={13} className="animate-spin text-[#ff4970]" />
-          <span className="text-[10px] uppercase font-black tracking-[0.2em]">SUBSCRIBE NOW</span>
+        <div className="inline-flex items-center space-x-1.5 mb-4 text-rose-pink">
+          <Star size={12} className="animate-spin text-soft-gold fill-soft-gold" />
+          <span className="text-[10px] font-btn font-extrabold uppercase tracking-[0.3em]">Join Our Inner Circle</span>
         </div>
 
-        <h2 className="text-xl md:text-2xl font-black font-sans tracking-widest uppercase mb-2 text-stone-900">
-          JOIN THE COUTURE FAMILY
+        <h2 className="text-2xl md:text-4xl font-editorial italic font-light text-text-primary uppercase leading-tight mb-3">
+          The Hawlet Journal
         </h2>
         
-        <p className="text-stone-600 text-xs md:text-[13px] leading-relaxed mb-8 max-w-sm mx-auto">
-          Sign up to receive private notifications on exclusive updates, new seasonal arrivals, and unique limited-edition discounts.
+        <p className="text-text-secondary text-xs md:text-sm leading-relaxed mb-8 max-w-md mx-auto">
+          Sign up to receive private invitations to exclusive collections, new seasonal arrivals, and unique limited-edition couture updates.
         </p>
 
         {subscribed ? (
-          <div className="p-4 bg-white border border-[#ffccd5] rounded-sm inline-flex items-center space-x-2 animate-fadeIn animate-duration-300" id="newsletter-success-box">
-            <Check size={18} className="text-[#ff4970]" />
-            <span className="text-xs font-bold text-stone-800 uppercase tracking-widest">
-              Success! You are subscribed to Hawlet Collection updates.
+          <div className="p-4 bg-rose-50/50 border border-luxury-border rounded-[16px] inline-flex items-center space-x-2 animate-fadeIn" id="newsletter-success-box">
+            <Check size={18} className="text-[#7A1234] stroke-[2.5]" />
+            <span className="text-xs font-btn font-bold text-text-primary uppercase tracking-widest">
+              Verified! Welcome to the family.
             </span>
           </div>
         ) : (
-          <form onSubmit={handleSubscribe} className="space-y-2 max-w-md mx-auto" id="newsletter-submit-form">
-            <div className="flex flex-col sm:flex-row gap-2">
+          <form onSubmit={handleSubscribe} className="space-y-4 max-w-lg mx-auto" id="newsletter-submit-form">
+            <div className="flex flex-col sm:flex-row gap-3">
               <div className="relative flex-1">
-                <Mail size={15} className="text-[#ff4970] absolute left-4.5 top-1/2 -translate-y-1/2" />
+                <Mail size={15} className="text-luxury-burgundy absolute left-4.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Enter your email address"
-                  className="w-full text-xs font-semibold pl-11 pr-4 py-3.5 bg-white duration-200 focus:bg-stone-50 text-stone-900 font-sans border border-stone-200 hover:border-[#ff4970] focus:border-[#ff4970] rounded-sm focus:outline-none placeholder:text-stone-400"
+                  placeholder="Enter your email address *"
+                  className="w-full text-xs font-medium pl-11 pr-4 py-3.5 bg-luxury-bg text-text-primary font-sans border border-luxury-border hover:border-luxury-burgundy focus:border-luxury-burgundy rounded-lg focus:outline-none placeholder:text-text-secondary/40 transition-all"
                   id="newsletter-email-input"
                 />
               </div>
 
               <div className="relative flex-1">
-                <Phone size={15} className="text-[#ff4970] absolute left-4.5 top-1/2 -translate-y-1/2" />
+                <Phone size={15} className="text-luxury-burgundy absolute left-4.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="Enter your phone number (optional)"
-                  className="w-full text-xs font-semibold pl-11 pr-4 py-3.5 bg-white duration-200 focus:bg-stone-50 text-stone-900 font-sans border border-stone-200 hover:border-[#ff4970] focus:border-[#ff4970] rounded-sm focus:outline-none placeholder:text-stone-400"
+                  placeholder="Phone Number (optional)"
+                  className="w-full text-xs font-medium pl-11 pr-4 py-3.5 bg-luxury-bg text-text-primary font-sans border border-luxury-border hover:border-luxury-burgundy focus:border-luxury-burgundy rounded-lg focus:outline-none placeholder:text-text-secondary/40 transition-all"
                   id="newsletter-phone-input"
                 />
               </div>
@@ -94,7 +91,7 @@ export default function Newsletter() {
             
             <button
               type="submit"
-              className="w-full bg-[#ff4970] hover:bg-[#e23b5f] text-white border border-[#ff4970] text-xs font-black tracking-widest uppercase py-3.5 px-7 rounded-sm transition-all duration-300 focus:outline-none focus:ring-1 focus:ring-[#ff4970] cursor-pointer"
+              className="w-full bg-luxury-burgundy hover:bg-soft-gold text-white hover:text-luxury-burgundy text-[11px] font-btn font-extrabold tracking-widest uppercase h-[52px] px-8 rounded-full transition-all duration-300 focus:outline-none cursor-pointer border border-luxury-burgundy hover:border-soft-gold shadow-elegant"
               id="newsletter-btn-subscribe"
             >
               SUBSCRIBE / ይመዝገቡ
@@ -102,8 +99,8 @@ export default function Newsletter() {
           </form>
         )}
 
-        <span className="block text-[9px] text-stone-500 font-bold uppercase tracking-wider mt-4">
-          Unsubscribe instantly at any time. We honor secure data privacy rules.
+        <span className="block text-[10px] text-text-secondary/60 font-medium uppercase tracking-wider mt-5">
+          Unsubscribe at any time. We honor strict data privacy codes.
         </span>
       </div>
     </section>

@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from 'react';
-import { Mail, Phone, MapPin, Send, Check, Instagram, Facebook, Shield, Award, Sparkles, Receipt } from 'lucide-react';
+import { Mail, Phone, MapPin, Send, Check, Instagram, Facebook, Shield, Award, Sparkles, Receipt, Star } from 'lucide-react';
 
 const Tiktok = ({ size = 14, className = "" }: { size?: number; className?: string }) => (
   <svg
@@ -23,7 +23,7 @@ const Tiktok = ({ size = 14, className = "" }: { size?: number; className?: stri
 );
 
 const Imo = ({ size = 14, className = "" }: { size?: number; className?: string }) => (
-  <span className={`inline-flex items-center justify-center font-black rounded-full bg-[#00a2ed] text-white select-none ${className}`} style={{ fontSize: `${size - 4}px`, width: `${size + 8}px`, height: `${size + 8}px`, lineHeight: 1 }}>
+  <span className={`inline-flex items-center justify-center font-bold rounded-full bg-[#00a2ed] text-white select-none ${className}`} style={{ fontSize: `${size - 4}px`, width: `${size + 8}px`, height: `${size + 8}px`, lineHeight: 1 }}>
     imo
   </span>
 );
@@ -74,110 +74,112 @@ export default function Footer({
   };
 
   return (
-    <footer className="relative bg-[#fff2f4] text-stone-800 overflow-hidden font-sans border-t border-[#ffd4dc]" id="main-footer">
-      {/* Subtle background decorative luxury grids */}
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_bottom_right,rgba(255,182,193,0.25),transparent_60%)] pointer-events-none" />
-      <div className="absolute top-0 left-0 right-0 h-[1px] bg-linear-to-r from-transparent via-[#ff4970]/30 to-transparent pointer-events-none" />
+    <footer className="relative bg-luxury-bg text-text-primary overflow-hidden font-sans border-t border-luxury-border/60" id="main-footer">
+      {/* Subtle background decorative luxury overlays */}
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_bottom_right,rgba(212,175,55,0.08),transparent_60%)] pointer-events-none" />
 
       {/* Trust & Unique Brand Features Banner inside Footer */}
-      <div className="border-b border-[#ffe3e8] bg-white/50 py-8">
-        <div className="max-w-7xl mx-auto px-4 md:px-8 grid grid-cols-1 md:grid-cols-3 gap-6 text-left">
-          <div className="flex items-start space-x-4 p-4 rounded-xs hover:bg-[#ffe3e8]/30 transition-all group">
-            <span className="p-2.5 rounded-sm bg-[#ffe2e6] text-[#ff4970] group-hover:bg-[#ff4970] group-hover:text-white transition-colors duration-300 animate-pulse">
+      <div className="border-b border-luxury-border/40 bg-white/70 py-10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-3 gap-8 text-left">
+          
+          <div className="flex items-start space-x-4 p-5 rounded-[16px] hover:bg-luxury-bg/30 transition-all duration-300 group">
+            <span className="p-3 rounded-full bg-luxury-bg text-luxury-burgundy border border-luxury-border group-hover:bg-luxury-burgundy group-hover:text-white group-hover:border-luxury-burgundy transition-all duration-300">
               <Award size={18} />
             </span>
             <div>
-              <h5 className="text-[12px] font-bold text-stone-900 uppercase tracking-widest font-serif italic">Premium Grade Fabrics</h5>
-              <p className="text-[11px] text-stone-600 mt-1 leading-normal">Our boutique pieces are made of authenticated premium Nida textile weaves and pure imported crepe drapes.</p>
+              <h5 className="text-[12px] font-btn font-bold text-text-primary uppercase tracking-widest flex items-center gap-1">
+                Premium Grade Fabrics
+              </h5>
+              <p className="text-[11.5px] text-text-secondary mt-1 leading-relaxed">Our boutique pieces are made of authenticated premium Nida textile weaves and pure imported crepe drapes.</p>
             </div>
           </div>
 
-          <div className="flex items-start space-x-4 p-4 rounded-xs hover:bg-[#ffe3e8]/30 transition-all group">
-            <span className="p-2.5 rounded-sm bg-[#ffe2e6] text-[#ff4970] group-hover:bg-[#ff4970] group-hover:text-white transition-colors duration-300">
+          <div className="flex items-start space-x-4 p-5 rounded-[16px] hover:bg-luxury-bg/30 transition-all duration-300 group">
+            <span className="p-3 rounded-full bg-luxury-bg text-luxury-burgundy border border-luxury-border group-hover:bg-luxury-burgundy group-hover:text-white group-hover:border-luxury-burgundy transition-all duration-300">
               <Sparkles size={18} />
             </span>
             <div>
-              <h5 className="text-[12px] font-bold text-stone-900 uppercase tracking-widest font-serif italic">Bespoke Couture Fitting</h5>
-              <p className="text-[11px] text-stone-600 mt-1 leading-normal">Tailored designs made to accommodate diverse modest lengths with absolute precision and elegant flow.</p>
+              <h5 className="text-[12px] font-btn font-bold text-text-primary uppercase tracking-widest">Bespoke Couture Fitting</h5>
+              <p className="text-[11.5px] text-text-secondary mt-1 leading-relaxed">Tailored designs made to accommodate diverse modest lengths with absolute precision and elegant flow.</p>
             </div>
           </div>
 
-          <div className="flex items-start space-x-4 p-4 rounded-xs hover:bg-[#ffe3e8]/30 transition-all group">
-            <span className="p-2.5 rounded-sm bg-[#ffe2e6] text-[#ff4970] group-hover:bg-[#ff4970] group-hover:text-white transition-colors duration-300">
+          <div className="flex items-start space-x-4 p-5 rounded-[16px] hover:bg-luxury-bg/30 transition-all duration-300 group">
+            <span className="p-3 rounded-full bg-luxury-bg text-luxury-burgundy border border-luxury-border group-hover:bg-luxury-burgundy group-hover:text-white group-hover:border-luxury-burgundy transition-all duration-300">
               <Shield size={18} />
             </span>
             <div>
-              <h5 className="text-[12px] font-bold text-stone-900 uppercase tracking-widest font-serif italic">Direct Courier Drop</h5>
-              <p className="text-[11px] text-stone-600 mt-1 leading-normal">Prompt delivery within Addis Ababa limits and guaranteed shipping across domestic zones.</p>
+              <h5 className="text-[12px] font-btn font-bold text-text-primary uppercase tracking-widest">Direct Courier Drop</h5>
+              <p className="text-[11.5px] text-text-secondary mt-1 leading-relaxed">Prompt delivery within Addis Ababa limits and guaranteed shipping across domestic zones.</p>
             </div>
           </div>
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 md:px-8 py-16 grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-12">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 grid grid-cols-1 md:grid-cols-12 gap-10 md:gap-14">
         
         {/* Column 1: Brand & Socials (Span 4) */}
         <div className="md:col-span-4 text-left font-sans flex flex-col justify-between">
-          <div className="space-y-4">
+          <div className="space-y-5">
             <div className="select-none inline-block">
-              <span className="font-serif text-[22px] tracking-[0.2em] font-light text-stone-900 block">
+              <span className="font-editorial text-2xl tracking-[0.15em] font-light text-text-primary block">
                 HAWLET
               </span>
-              <span className="text-[9px] font-black text-[#ff4970] tracking-[0.35em] uppercase block">
+              <span className="text-[9.5px] font-btn font-bold text-luxury-burgundy tracking-[0.3em] uppercase block">
                 COLLECTION
               </span>
             </div>
             
-            <p className="text-stone-600 font-light font-sans max-w-sm text-[12px] leading-relaxed">
-              Discover unique couture designs created for elegant expression, modesty, and unparalleled craftsmanship. Handpicked directly for clients cherishing high-quality modest attire.
+            <p className="text-text-secondary font-sans text-[12.5px] leading-relaxed max-w-sm">
+              Discover unique modest couture designs created for elegant expression, modesty, and unparalleled craftsmanship. Handpicked directly for clients cherishing high-quality modest attire in Ethiopia.
             </p>
 
             {/* Micro-interactive social boxes */}
             <div>
-              <p className="text-[10px] text-stone-500 font-bold uppercase tracking-widest mt-4 mb-2.5">
+              <p className="text-[10px] text-text-secondary font-btn font-bold uppercase tracking-widest mt-5 mb-3">
                 Connect With Us
               </p>
-              <div className="flex items-center space-x-3.5" id="footer-social-links-container">
+              <div className="flex items-center space-x-3" id="footer-social-links-container">
                 <a
                   href={socialLinks.instagram}
                   target="_blank"
                   rel="noreferrer"
-                  className="w-9 h-9 rounded-full bg-white border border-[#ffd4dc] hover:border-[#ff4970] hover:bg-[#ff4970] text-stone-700 hover:text-white flex items-center justify-center transition-all duration-300 active:scale-95 shadow-sm group"
+                  className="w-9 h-9 rounded-full bg-white border border-luxury-border hover:border-soft-gold hover:bg-luxury-burgundy text-text-secondary hover:text-white flex items-center justify-center transition-all duration-300 active:scale-95 shadow-sm group"
                   title="Official Instagram Page"
                   aria-label="Instagram Link"
                 >
-                  <Instagram size={15} className="group-hover:scale-110 group-hover:rotate-6 transition-transform duration-300 text-stone-700 group-hover:text-white" />
+                  <Instagram size={14} className="group-hover:scale-110 group-hover:rotate-6 transition-transform duration-300 text-text-secondary group-hover:text-white" />
                 </a>
                 <a
                   href={socialLinks.facebook}
                   target="_blank"
                   rel="noreferrer"
-                  className="w-9 h-9 rounded-full bg-white border border-[#ffd4dc] hover:border-[#ff4970] hover:bg-[#ff4970] text-stone-700 hover:text-white flex items-center justify-center transition-all duration-300 active:scale-95 shadow-sm group"
+                  className="w-9 h-9 rounded-full bg-white border border-luxury-border hover:border-soft-gold hover:bg-luxury-burgundy text-text-secondary hover:text-white flex items-center justify-center transition-all duration-300 active:scale-95 shadow-sm group"
                   title="Official Facebook Page"
                   aria-label="Facebook Link"
                 >
-                  <Facebook size={15} className="group-hover:scale-110 group-hover:rotate-6 transition-transform duration-300 text-stone-700 group-hover:text-white" />
+                  <Facebook size={14} className="group-hover:scale-110 group-hover:rotate-6 transition-transform duration-300 text-text-secondary group-hover:text-white" />
                 </a>
                 <a
                   href={socialLinks.tiktok}
                   target="_blank"
                   rel="noreferrer"
-                  className="w-9 h-9 rounded-full bg-white border border-[#ffd4dc] hover:border-[#ff4970] hover:bg-[#ff4970] text-stone-700 hover:text-white flex items-center justify-center transition-all duration-300 active:scale-95 shadow-sm group"
+                  className="w-9 h-9 rounded-full bg-white border border-luxury-border hover:border-soft-gold hover:bg-luxury-burgundy text-text-secondary hover:text-white flex items-center justify-center transition-all duration-300 active:scale-95 shadow-sm group"
                   title="Official TikTok Page"
                   aria-label="TikTok Link"
                 >
-                  <Tiktok size={15} className="group-hover:scale-110 group-hover:rotate-6 transition-transform duration-300 text-stone-700 group-hover:text-white" />
+                  <Tiktok size={14} className="group-hover:scale-110 group-hover:rotate-6 transition-transform duration-300 text-text-secondary group-hover:text-white" />
                 </a>
                 {socialLinks.imo && (
                   <a
                     href={socialLinks.imo}
                     target="_blank"
                     rel="noreferrer"
-                    className="w-9 h-9 rounded-full bg-white border border-[#ffd4dc] hover:border-[#ff4970] hover:bg-[#ff4970] text-stone-700 hover:text-white flex items-center justify-center transition-all duration-300 active:scale-95 shadow-sm group"
+                    className="w-9 h-9 rounded-full bg-white border border-luxury-border hover:border-soft-gold hover:bg-luxury-burgundy text-text-secondary hover:text-white flex items-center justify-center transition-all duration-300 active:scale-95 shadow-sm group"
                     title="Official Imo Link"
                     aria-label="Imo Link"
                   >
-                    <Imo size={15} className="group-hover:scale-110 group-hover:rotate-6 transition-transform duration-300 text-stone-700 group-hover:text-white" />
+                    <Imo size={14} className="group-hover:scale-110 group-hover:rotate-6 transition-transform duration-300 text-text-secondary group-hover:text-white" />
                   </a>
                 )}
               </div>
@@ -187,32 +189,32 @@ export default function Footer({
 
         {/* Column 2: Info (Span 2) */}
         <div className="md:col-span-2 text-left font-sans select-none">
-          <h4 className="text-[11px] font-black tracking-widest text-[#ff4970] uppercase mb-5 relative inline-block">
+          <h4 className="text-[11px] font-btn font-extrabold tracking-widest text-luxury-burgundy uppercase mb-6 relative inline-block">
             INFORMATION
-            <span className="absolute bottom-[-6px] left-0 w-8 h-[1.5px] bg-[#ff4970]" />
+            <span className="absolute bottom-[-6px] left-0 w-8 h-[1.5px] bg-soft-gold" />
           </h4>
-          <ul className="space-y-3.5 text-xs font-medium text-stone-600">
+          <ul className="space-y-3.5 text-[12px] font-semibold text-text-secondary">
             <li>
-              <a href="#returns" className="hover:text-[#ff4970] transition-colors flex items-center space-x-1 group">
-                <span className="w-0 group-hover:w-1.5 h-[1.5px] bg-[#ff4970] transition-all duration-300" />
+              <a href="#returns" className="hover:text-luxury-burgundy transition-colors flex items-center space-x-1 group">
+                <span className="w-0 group-hover:w-1.5 h-[1.5px] bg-luxury-burgundy transition-all duration-300" />
                 <span>Returns Policy</span>
               </a>
             </li>
             <li>
-              <a href="#shipping" className="hover:text-[#ff4970] transition-colors flex items-center space-x-1 group">
-                <span className="w-0 group-hover:w-1.5 h-[1.5px] bg-[#ff4970] transition-all duration-300" />
+              <a href="#shipping" className="hover:text-luxury-burgundy transition-colors flex items-center space-x-1 group">
+                <span className="w-0 group-hover:w-1.5 h-[1.5px] bg-luxury-burgundy transition-all duration-300" />
                 <span>Shipping Policy</span>
               </a>
             </li>
             <li>
-              <a href="#privacy" className="hover:text-[#ff4970] transition-colors flex items-center space-x-1 group">
-                <span className="w-0 group-hover:w-1.5 h-[1.5px] bg-[#ff4970] transition-all duration-300" />
+              <a href="#privacy" className="hover:text-luxury-burgundy transition-colors flex items-center space-x-1 group">
+                <span className="w-0 group-hover:w-1.5 h-[1.5px] bg-luxury-burgundy transition-all duration-300" />
                 <span>Privacy Guidelines</span>
               </a>
             </li>
             <li>
-              <a href="#terms" className="hover:text-[#ff4970] transition-colors flex items-center space-x-1 group">
-                <span className="w-0 group-hover:w-1.5 h-[1.5px] bg-[#ff4970] transition-all duration-300" />
+              <a href="#terms" className="hover:text-luxury-burgundy transition-colors flex items-center space-x-1 group">
+                <span className="w-0 group-hover:w-1.5 h-[1.5px] bg-luxury-burgundy transition-all duration-300" />
                 <span>Terms of Service</span>
               </a>
             </li>
@@ -221,124 +223,124 @@ export default function Footer({
 
         {/* Column 3: Customer Care (Span 2) */}
         <div className="md:col-span-2 text-left font-sans select-none">
-          <h4 className="text-[11px] font-black tracking-widest text-[#ff4970] uppercase mb-5 relative inline-block">
+          <h4 className="text-[11px] font-btn font-extrabold tracking-widest text-luxury-burgundy uppercase mb-6 relative inline-block">
             CUSTOMER CARE
-            <span className="absolute bottom-[-6px] left-0 w-8 h-[1.5px] bg-[#ff4970]" />
+            <span className="absolute bottom-[-6px] left-0 w-8 h-[1.5px] bg-soft-gold" />
           </h4>
-          <ul className="space-y-3.5 text-xs font-medium text-stone-600">
+          <ul className="space-y-3.5 text-[12px] font-semibold text-text-secondary">
             <li>
-              <a href="#faqs" className="hover:text-[#ff4970] transition-colors flex items-center space-x-1 group">
-                <span className="w-0 group-hover:w-1.5 h-[1.5px] bg-[#ff4970] transition-all duration-300" />
+              <a href="#faqs" className="hover:text-luxury-burgundy transition-colors flex items-center space-x-1 group">
+                <span className="w-0 group-hover:w-1.5 h-[1.5px] bg-luxury-burgundy transition-all duration-300" />
                 <span>FAQs &amp; Help</span>
               </a>
             </li>
             <li>
-              <a href="#sizechart" className="hover:text-[#ff4970] transition-colors flex items-center space-x-1 group">
-                <span className="w-0 group-hover:w-1.5 h-[1.5px] bg-[#ff4970] transition-all duration-300" />
+              <a href="#sizechart" className="hover:text-luxury-burgundy transition-colors flex items-center space-x-1 group">
+                <span className="w-0 group-hover:w-1.5 h-[1.5px] bg-luxury-burgundy transition-all duration-300" />
                 <span>Size Guidelines</span>
               </a>
             </li>
             <li>
-              <a href="#track" className="hover:text-[#ff4970] transition-colors flex items-center space-x-1 group">
-                <span className="w-0 group-hover:w-1.5 h-[1.5px] bg-[#ff4970] transition-all duration-300" />
+              <a href="#track" className="hover:text-luxury-burgundy transition-colors flex items-center space-x-1 group">
+                <span className="w-0 group-hover:w-1.5 h-[1.5px] bg-luxury-burgundy transition-all duration-300" />
                 <span>Track Packages</span>
               </a>
             </li>
             <li>
-              <a href="#customs" className="hover:text-[#ff4970] transition-colors flex items-center space-x-1 group">
-                <span className="w-0 group-hover:w-1.5 h-[1.5px] bg-[#ff4970] transition-all duration-300" />
+              <a href="#customs" className="hover:text-luxury-burgundy transition-colors flex items-center space-x-1 group">
+                <span className="w-0 group-hover:w-1.5 h-[1.5px] bg-luxury-burgundy transition-all duration-300" />
                 <span>Custom Embroidery</span>
               </a>
             </li>
           </ul>
         </div>
 
-        {/* Column 4: Contact details Coordinates (Span 4) */}
+        {/* Column 4: Contact details Coordinates (Span 4) with 16px rounded corners */}
         <div className="md:col-span-4 text-left font-sans pb-4">
-          <h4 className="text-[11px] font-black tracking-widest text-[#ff4970] uppercase mb-5 relative inline-block">
+          <h4 className="text-[11px] font-btn font-extrabold tracking-widest text-luxury-burgundy uppercase mb-6 relative inline-block">
             BOUTIQUE FLAGSHIP ATELIER
-            <span className="absolute bottom-[-6px] left-0 w-8 h-[1.5px] bg-[#ff4970]" />
+            <span className="absolute bottom-[-6px] left-0 w-8 h-[1.5px] bg-soft-gold" />
           </h4>
           
-          <div className="bg-white border border-[#ffe1e6] rounded-sm p-4.5 space-y-4 shadow-xs hover:shadow-sm transition-all duration-300">
+          <div className="bg-white border border-luxury-border/80 rounded-[16px] p-6 space-y-4 shadow-elegant hover:shadow-elegant-lg transition-all duration-500">
             <div className="flex items-start">
-              <MapPin size={16} className="mr-3 text-[#ff4970] shrink-0 mt-0.5" />
-              <div className="text-xs space-y-1">
-                <p className="font-extrabold text-stone-900 uppercase tracking-wide">Addis Ababa Head Office</p>
-                <p className="text-stone-600 font-light leading-relaxed">
+              <MapPin size={16} className="mr-3 text-luxury-burgundy shrink-0 mt-0.5" />
+              <div className="text-[12.5px] space-y-1">
+                <p className="font-btn font-bold text-text-primary uppercase tracking-wide">Addis Ababa Head Office</p>
+                <p className="text-text-secondary leading-relaxed font-sans">
                   ሀዉለት ጋ / Hawlet Collection <br /> 📍ቤተል ተቅዋ መስጂድ ወረድ ብሎ (AJ ሞል ቁጥር 113)
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center border-t border-rose-100 pt-3">
-              <Phone size={15} className="mr-3 text-[#ff4970] shrink-0" />
+            <div className="flex items-center border-t border-luxury-border/30 pt-3.5">
+              <Phone size={15} className="mr-3 text-luxury-burgundy shrink-0" />
               <div className="text-xs">
-                <p className="text-[10px] text-stone-400 font-bold uppercase tracking-wider">Hotline Representative</p>
-                <p className="text-stone-900 font-bold select-all tracking-wider">0933128518 {telebirrNumber ? ` / ${telebirrNumber}` : ''}</p>
+                <p className="text-[9px] text-text-secondary/60 font-btn font-bold uppercase tracking-widest">Hotline Representative</p>
+                <p className="text-text-primary font-bold select-all tracking-wider font-btn text-[12.5px]">0933128518 {telebirrNumber ? ` / ${telebirrNumber}` : ''}</p>
               </div>
             </div>
 
             {telegramRecipient && (
-              <div className="flex items-center border-t border-rose-100 pt-3">
-                <Send size={15} className="mr-3 text-[#ff4970] shrink-0" />
+              <div className="flex items-center border-t border-luxury-border/30 pt-3.5">
+                <Send size={15} className="mr-3 text-luxury-burgundy shrink-0" />
                 <div className="text-xs">
-                  <p className="text-[10px] text-stone-400 font-bold uppercase tracking-wider">Telegram Order Contact</p>
-                  <p className="text-stone-900 font-semibold select-all">@{telegramRecipient}</p>
+                  <p className="text-[9px] text-text-secondary/60 font-btn font-bold uppercase tracking-widest">Telegram Order Contact</p>
+                  <p className="text-text-primary font-semibold select-all font-btn text-[12.5px]">@{telegramRecipient}</p>
                 </div>
               </div>
             )}
 
             {cbeAccount && (
-              <div className="flex items-center border-t border-rose-100 pt-3">
-                <Receipt size={15} className="mr-3 text-[#ff4970] shrink-0" />
+              <div className="flex items-center border-t border-luxury-border/30 pt-3.5">
+                <Receipt size={15} className="mr-3 text-luxury-burgundy shrink-0" />
                 <div className="text-xs">
-                  <p className="text-[10px] text-stone-400 font-bold uppercase tracking-wider">CBE Bank Account</p>
-                  <p className="text-stone-900 font-bold select-all tracking-wider">{cbeAccount}</p>
+                  <p className="text-[9px] text-text-secondary/60 font-btn font-bold uppercase tracking-widest">CBE Bank Account</p>
+                  <p className="text-luxury-burgundy font-bold select-all tracking-wider font-btn text-[12.5px]">{cbeAccount}</p>
                 </div>
               </div>
             )}
 
-            <div className="flex items-center border-t border-rose-100 pt-3">
-              <Mail size={15} className="mr-3 text-[#ff4970] shrink-0" />
+            <div className="flex items-center border-t border-luxury-border/30 pt-3.5">
+              <Mail size={15} className="mr-3 text-luxury-burgundy shrink-0" />
               <div className="text-xs">
-                <p className="text-[10px] text-stone-400 font-bold uppercase tracking-wider">Electronic Inquiries</p>
-                <p className="text-stone-900 select-all font-semibold font-mono font-sans">contact@hawletcollection.com</p>
+                <p className="text-[9px] text-text-secondary/60 font-btn font-bold uppercase tracking-widest">Electronic Inquiries</p>
+                <p className="text-text-primary select-all font-medium font-mono">contact@hawletcollection.com</p>
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      {/* NEW: Standalone Elegant Contact Form Container Section styled like highly professional boxes */}
-      <div className="max-w-7xl mx-auto px-4 md:px-8 pb-12">
-        <div className="bg-gradient-to-r from-[#ffeef1] via-[#fffbfb] to-[#ffeef1] border border-[#ffcfd8] rounded-xs p-6 md:p-8 relative overflow-hidden shadow-sm" id="footer-contact-box">
-          <div className="absolute top-0 right-0 w-24 h-24 bg-[#ff4970]/5 rounded-full blur-2xl pointer-events-none" />
+      {/* Standalone Elegant Contact Form Container Section styled like highly professional boxes */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-16">
+        <div className="bg-white border border-luxury-border/80 rounded-[16px] p-6 md:p-8 relative overflow-hidden shadow-elegant" id="footer-contact-box">
+          <div className="absolute top-0 right-0 w-24 h-24 bg-soft-gold/10 rounded-full blur-2xl pointer-events-none" />
           
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             {/* Form Left Side Headers */}
             <div className="lg:col-span-5 text-left space-y-3">
-              <span className="text-[9px] font-black tracking-widest text-[#e03b5f] bg-[#ffd5de] px-2.5 py-1 rounded-sm border border-rose-200 inline-block">
+              <span className="text-[9px] font-btn font-extrabold tracking-widest text-luxury-burgundy bg-rose-pink/10 px-3 py-1 rounded-md border border-rose-pink/20 inline-block uppercase">
                 Assistance &amp; Styling Concierge
               </span>
-              <h3 className="text-lg md:text-xl font-serif text-stone-900 font-normal tracking-wide">
-                HAVE QUESTIONS OR CUSTOM ORDER REQUIREMENTS?
+              <h3 className="text-xl md:text-2xl font-editorial font-light text-text-primary uppercase leading-tight">
+                Have questions or custom orders?
               </h3>
-              <p className="text-xs text-stone-605 font-light leading-relaxed">
-                Submit an inquiry directly to the boutique showroom team. We assist in styling recommendations, length selections, and express shipping arrangements.
+              <p className="text-xs text-text-secondary leading-relaxed font-sans">
+                Submit an inquiry directly to our boutique showroom team. We assist in styling recommendations, length selections, and express shipping arrangements across Ethiopia.
               </p>
             </div>
 
             {/* Form Right Side Interactive Inputs */}
             <div className="lg:col-span-7" id="footer-contact-form-col">
               {sent ? (
-                <div className="p-8 bg-emerald-50/50 border border-emerald-200 rounded-xs flex flex-col items-center justify-center text-center space-y-3 animate-fadeIn shadow-sm" id="footer-contact-success">
-                  <div className="w-10 h-10 rounded-full bg-emerald-100/80 border border-emerald-500/40 flex items-center justify-center text-emerald-600">
+                <div className="p-8 bg-emerald-50/50 border border-emerald-200 rounded-lg flex flex-col items-center justify-center text-center space-y-3 animate-fadeIn" id="footer-contact-success">
+                  <div className="w-10 h-10 rounded-full bg-emerald-100/80 border border-emerald-500/40 flex items-center justify-center text-emerald-600 shadow-sm">
                     <Check size={18} />
                   </div>
                   <div>
-                    <h4 className="text-xs font-black tracking-wider uppercase text-stone-900">Inquiry Sent Successfully</h4>
-                    <p className="text-[11px] text-stone-600 mt-1">
+                    <h4 className="text-xs font-btn font-bold tracking-widest uppercase text-text-primary">Inquiry Sent Successfully</h4>
+                    <p className="text-[11px] text-text-secondary mt-1">
                       Our customer representative will review your message & write back or call within 24 hours.
                     </p>
                   </div>
@@ -357,10 +359,10 @@ export default function Footer({
                         onFocus={() => setFocusedField('name')}
                         onBlur={() => setFocusedField(null)}
                         placeholder="Your Full Name *"
-                        className={`w-full text-xs font-medium px-4 py-3 bg-white text-stone-900 border rounded-xs focus:outline-none transition-all duration-300 placeholder:text-stone-400 ${
+                        className={`w-full text-xs font-medium px-4 py-3 bg-white text-text-primary border rounded-lg focus:outline-none transition-all duration-300 placeholder:text-text-secondary/40 ${
                           focusedField === 'name' 
-                            ? 'border-[#ff4970] ring-1 ring-[#ff4970]/30 bg-white' 
-                            : 'border-[#ffd3db] hover:border-[#ff4970]'
+                            ? 'border-luxury-burgundy ring-1 ring-luxury-burgundy/30' 
+                            : 'border-luxury-border hover:border-luxury-burgundy'
                         }`}
                         id="footer-contact-name-input"
                       />
@@ -377,10 +379,10 @@ export default function Footer({
                         onFocus={() => setFocusedField('email')}
                         onBlur={() => setFocusedField(null)}
                         placeholder="Email Address *"
-                        className={`w-full text-xs font-medium px-4 py-3 bg-white text-stone-900 border rounded-xs focus:outline-none transition-all duration-300 placeholder:text-stone-400 ${
+                        className={`w-full text-xs font-medium px-4 py-3 bg-white text-text-primary border rounded-lg focus:outline-none transition-all duration-300 placeholder:text-text-secondary/40 ${
                           focusedField === 'email' 
-                            ? 'border-[#ff4970] ring-1 ring-[#ff4970]/30 bg-white' 
-                            : 'border-[#ffd3db] hover:border-[#ff4970]'
+                            ? 'border-luxury-burgundy ring-1 ring-luxury-burgundy/30' 
+                            : 'border-luxury-border hover:border-luxury-burgundy'
                         }`}
                         id="footer-contact-email-input"
                       />
@@ -397,25 +399,25 @@ export default function Footer({
                       onChange={handleInputChange}
                       onFocus={() => setFocusedField('message')}
                       onBlur={() => setFocusedField(null)}
-                      placeholder="Write your customized inquiry, size desires or design code..."
-                      className={`w-full text-xs font-medium px-4 py-3 bg-white text-stone-900 border rounded-xs focus:outline-none transition-all duration-300 resize-none placeholder:text-stone-400 ${
+                      placeholder="Write your customized inquiry, sizing desires or abaya code..."
+                      className={`w-full text-xs font-medium px-4 py-3 bg-white text-text-primary border rounded-lg focus:outline-none transition-all duration-300 resize-none placeholder:text-text-secondary/40 ${
                         focusedField === 'message' 
-                          ? 'border-[#ff4970] ring-1 ring-[#ff4970]/30 bg-white' 
-                          : 'border-[#ffd3db] hover:border-[#ff4970]'
+                          ? 'border-luxury-burgundy ring-1 ring-luxury-burgundy/30' 
+                          : 'border-luxury-border hover:border-luxury-burgundy'
                       }`}
                       id="footer-contact-message-input"
                     />
                   </div>
 
-                  {/* Premium Action Submit Button */}
+                  {/* Premium Action Submit Button - 52px high */}
                   <div className="flex justify-end pt-1">
                     <button
                       type="submit"
-                      className="bg-stone-950 hover:bg-[#ff4970] text-white text-[10px] font-black tracking-widest uppercase px-8 py-3 rounded-xs shadow-md transition-all active:scale-98 flex items-center space-x-2.5 duration-300 cursor-pointer border border-transparent"
+                      className="bg-luxury-burgundy hover:bg-soft-gold text-white hover:text-luxury-burgundy text-[11px] font-btn font-extrabold tracking-widest uppercase h-[52px] px-8 rounded-full shadow-elegant transition-all active:scale-98 flex items-center space-x-2.5 duration-300 cursor-pointer border border-luxury-burgundy hover:border-soft-gold"
                       id="footer-contact-submit-btn"
                     >
                       <span>TRANSMIT INQUIRY</span>
-                      <Send size={11} className="text-[#ff4970]" />
+                      <Send size={11} className="stroke-[2.5]" />
                     </button>
                   </div>
                 </form>
@@ -426,45 +428,45 @@ export default function Footer({
       </div>
 
       {/* Bottom Legal bar + payment option simulation */}
-      <div className="border-t border-[#ffe3e8] bg-[#fff5f6] py-8 px-4 md:px-8 select-none relative">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between text-[11px] text-stone-600 font-medium tracking-wider gap-4">
+      <div className="border-t border-luxury-border/40 bg-white/40 py-8 px-4 sm:px-6 lg:px-8 select-none relative">
+        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between text-[11.5px] text-text-secondary font-semibold tracking-wider gap-4">
           
           <div className="space-y-1.5 text-center md:text-left">
-            <p className="uppercase text-stone-900 font-bold">
+            <p className="uppercase text-text-primary font-bold">
               © 2026 Hawlet Collection. All Rights Reserved.
             </p>
-            <p className="text-[10px] text-stone-500 leading-relaxed font-light">
-              Boutique system crafted specifically for modest apparel &amp; custom-woven imported crepe fabrics.
+            <p className="text-[10.5px] text-text-secondary/70 leading-relaxed font-normal">
+              Boutique e-commerce crafted specifically for luxury modest apparel &amp; custom-woven fabrics.
             </p>
           </div>
 
           {/* SIMULATED PROFESSIONAL LOCAL PAYMENT BADGES (Ethiopian Context) */}
           <div className="flex flex-wrap items-center justify-center gap-2.5">
-            <span className="text-[9px] font-bold uppercase tracking-widest text-[#ff4970]/80 mr-1.5 flex items-center">
-              <Receipt size={10} className="mr-1" /> Accepted payment types:
+            <span className="text-[10px] font-btn font-bold uppercase tracking-widest text-luxury-burgundy flex items-center mr-1">
+              <Receipt size={11} className="mr-1.5" /> Accepted Payments:
             </span>
-            <span className="bg-white border border-[#ffd4dc] text-[#e03b5f] text-[8px] font-black px-2.5 py-1.5 rounded-xs tracking-wider select-none hover:border-[#ff4970] transition-colors">
+            <span className="bg-white border border-luxury-border text-luxury-burgundy text-[9px] font-bold px-3.5 py-1.5 rounded-lg tracking-wider select-none hover:border-soft-gold transition-colors duration-300">
               CBE BIRR
             </span>
-            <span className="bg-white border border-[#ffd4dc] text-[#e03b5f] text-[8px] font-black px-2.5 py-1.5 rounded-xs tracking-wider select-none hover:border-[#ff4970] transition-colors">
+            <span className="bg-white border border-luxury-border text-luxury-burgundy text-[9px] font-bold px-3.5 py-1.5 rounded-lg tracking-wider select-none hover:border-soft-gold transition-colors duration-300">
               TELEBIRR
             </span>
-            <span className="bg-white border border-[#ffd4dc] text-[#e03b5f] text-[8px] font-black px-2.5 py-1.5 rounded-xs tracking-wider select-none hover:border-[#ff4970] transition-colors">
+            <span className="bg-white border border-luxury-border text-luxury-burgundy text-[9px] font-bold px-3.5 py-1.5 rounded-lg tracking-wider select-none hover:border-soft-gold transition-colors duration-300">
               CASH ON DELIVERY
             </span>
           </div>
         </div>
 
         {/* Floating Mini Legal Links Row */}
-        <div className="max-w-7xl mx-auto border-t border-stone-200 mt-6 pt-4 flex flex-wrap items-center justify-center md:justify-between text-[10px] text-stone-500 gap-3">
-          <div className="flex space-x-4 uppercase font-semibold">
-            <a href="#privacy" className="hover:text-[#ff4970] transition-colors">Privacy Policy</a>
+        <div className="max-w-7xl mx-auto border-t border-luxury-border/30 mt-6 pt-5 flex flex-col sm:flex-row items-center justify-between text-[10.5px] text-text-secondary/70 gap-4">
+          <div className="flex space-x-4 uppercase font-bold text-[9.5px] tracking-wider">
+            <a href="#privacy" className="hover:text-luxury-burgundy transition-colors">Privacy Policy</a>
             <span>•</span>
-            <a href="#terms" className="hover:text-[#ff4970] transition-colors">Terms &amp; Conditions</a>
+            <a href="#terms" className="hover:text-luxury-burgundy transition-colors">Terms &amp; Conditions</a>
             <span>•</span>
-            <a href="#cookies" className="hover:text-[#ff4970] transition-colors">Cookies Policy</a>
+            <a href="#cookies" className="hover:text-luxury-burgundy transition-colors">Cookies Policy</a>
           </div>
-          <span className="text-stone-400 font-mono tracking-widest">AAST_VER_2.4.9</span>
+          <span className="text-text-secondary/50 font-mono tracking-widest text-[9.5px]">HAWLET_PREMIUM_2.5</span>
         </div>
       </div>
     </footer>
