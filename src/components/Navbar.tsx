@@ -488,7 +488,7 @@ export default function Navbar({
         <div className="fixed inset-0 z-50 flex font-sans">
           <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs" onClick={() => setMobileMenuOpen(false)} />
           
-          <div className="relative w-4/5 max-w-sm bg-white text-text-primary h-full flex flex-col p-6 shadow-elegant-lg z-10 animate-slideRight">
+          <div className="relative w-4/5 max-w-sm bg-white text-text-primary h-screen flex flex-col p-6 shadow-elegant-lg z-10 overflow-y-auto animate-slideRight">
             <button
               onClick={() => setMobileMenuOpen(false)}
               className="absolute right-5 top-5 text-text-secondary hover:text-luxury-burgundy p-1 cursor-pointer transition-colors"
@@ -588,6 +588,21 @@ export default function Navbar({
                   </li>
                 ))}
               </ul>
+            </div>
+
+            {/* System Control Panel (የሲስተም መቆጣጠሪያ) */}
+            <div className="mt-8 pt-6 border-t border-luxury-border/40 text-left">
+              <button
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenAdmin();
+                }}
+                className="w-full bg-[#7A1234] hover:bg-[#D4AF37] text-white hover:text-[#7A1234] text-[10px] font-btn font-extrabold tracking-widest uppercase py-3 px-4 rounded-full shadow-md focus:outline-none transition-all duration-300 flex items-center justify-center space-x-2 cursor-pointer border border-[#7A1234] hover:border-[#D4AF37]"
+                id="mobile-system-control-btn"
+              >
+                <Lock size={12} className="stroke-[2.5]" />
+                <span>System Control (የሲስተም መቆጣጠሪያ)</span>
+              </button>
             </div>
 
             {/* Bottom Contacts info */}
